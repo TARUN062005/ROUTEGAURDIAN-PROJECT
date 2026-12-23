@@ -52,7 +52,8 @@ const verifyToken = async (req, res, next) => {
 
     // 2) Fetch user from DB (source of truth) with short-lived memory cache
     const cacheKey = `user-${decoded.id}`;
-    let user = userCache.get(cacheKey);
+    const privileged = req.originalUrl.startsWith('/api/admin');
+    let user = privileged ? null : userCache.get(cacheKey);
 
     if (!user) {
       user = await prisma.user.findUnique({
@@ -101,8 +102,6 @@ const verifyToken = async (req, res, next) => {
     };
 
     if (isAiRoute) {
-      const cookieNames = req.cookies ? Object.keys(req.cookies) : [];
-      console.log(`[AUTH DIAGNOSTIC] Path: ${req.path}, OriginalUrl: ${req.originalUrl}, CookieKeys: ${JSON.stringify(cookieNames)}, UserID: ${user.id}, Status: Pass`);
     }
 
     next();

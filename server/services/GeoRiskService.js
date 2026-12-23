@@ -2,10 +2,10 @@ const axios = require('axios');
 const NodeCache = require('node-cache');
 
 // ─── CACHES ──────────────────────────────────────────────────────────────────
-// Phase 4: Increased TTL to 24 hours; mode is now part of the cache key
-const routeRiskCache = new NodeCache({ stdTTL: 86400 }); // 24 hours
+// Phase 4: Increased TTL to 10 minutes; mode is now part of the cache key
+const routeRiskCache = new NodeCache({ stdTTL: 600, maxKeys: 512 }); // 10 minutes
 // 1 hour cache for global aggregated live incidents
-const globalAlertsCache = new NodeCache({ stdTTL: 3600 });
+const globalAlertsCache = new NodeCache({ stdTTL: 1200 });
 
 // ─── COUNTRY → ISO CODE MAP ───────────────────────────────────────────────────
 const COUNTRY_TO_CODE = {
@@ -454,80 +454,8 @@ function testSanitize() {
 class GeoRiskService {
   constructor() {
     this.baseUrl = process.env.GEO_RISK_ENGINE_URL || 'https://geo-risk-engine-ml-model.onrender.com';
-    console.log(`[GeoRiskService] Initialized with base URL: ${this.baseUrl}`);
 
-    // Seed default highly realistic alerts to guarantee zero-latency initial responses
-    this.seededAlerts = [
-      {
-        id: 'alert-seed-malacca',
-        headline: 'Increased Piracy & Armed Robbery Alert: Straits of Malacca and Singapore',
-        label: 'piracy',
-        zone: 'Singapore Strait',
-        published_at: new Date(Date.now() - 3 * 3600000).toISOString(),
-        publisher: 'IMB Piracy Reporting Centre',
-        source_url: 'https://www.icc-ccs.org/index.php/piracy-port-state-control-reporting',
-        image_url: null,
-        location: [1.26, 103.88],
-        confidence: 0.92,
-        intensity: 0.78,
-      },
-      {
-        id: 'alert-seed-bab',
-        headline: 'Red Sea Maritime Security Advisory: Bab-el-Mandeb Strait Drone Activity',
-        label: 'maritime',
-        zone: 'Bab-el-Mandeb Strait',
-        published_at: new Date(Date.now() - 6 * 3600000).toISOString(),
-        publisher: 'UK Maritime Trade Operations (UKMTO)',
-        source_url: 'https://www.ukmto.org/advisories',
-        image_url: null,
-        location: [12.58, 43.33],
-        confidence: 0.98,
-        intensity: 0.88,
-      },
-      {
-        id: 'alert-seed-northsea',
-        headline: 'Storm Advisory: Gale Force Winds and Rough Seas in North Sea Transits',
-        label: 'weather',
-        zone: 'North Sea',
-        published_at: new Date(Date.now() - 12 * 3600000).toISOString(),
-        publisher: 'Met Office Marine Services',
-        source_url: 'https://www.metoffice.gov.uk/weather/specialist-forecasts/coast-and-sea',
-        image_url: null,
-        location: [56.5, 3.0],
-        confidence: 0.89,
-        intensity: 0.72,
-      },
-      {
-        id: 'alert-seed-suez',
-        headline: 'Operational Delays: Suez Canal Anchorages Congestion Backlog',
-        label: 'port_closure',
-        zone: 'Suez Canal',
-        published_at: new Date(Date.now() - 18 * 3600000).toISOString(),
-        publisher: 'Leth Agencies Operations',
-        source_url: 'https://lethagencies.com/suez-canal-updates',
-        image_url: null,
-        location: [30.43, 32.57],
-        confidence: 0.94,
-        intensity: 0.45,
-      },
-      {
-        id: 'alert-seed-panama',
-        headline: 'Panama Canal Transit Advisory: Revised Draft Restrictions for Neopanamax Locks',
-        label: 'border_disruption',
-        zone: 'Panama Canal',
-        published_at: new Date(Date.now() - 24 * 3600000).toISOString(),
-        publisher: 'Panama Canal Authority (ACP)',
-        source_url: 'https://www.pancanal.com/eng/op/index.html',
-        image_url: null,
-        location: [9.08, -79.69],
-        confidence: 0.96,
-        intensity: 0.48,
-      },
-    ];
 
-    // Seed the cache immediately so requests are never blocked
-    globalAlertsCache.set('global-aggregated-alerts', this.seededAlerts);
-    globalAlertsCache.set('global-alerts', this.seededAlerts);
     this.alertCache = globalAlertsCache;
     this.routeRiskCache = routeRiskCache;
 
@@ -549,34 +477,36 @@ class GeoRiskService {
   /**
    * Phase 1+3+4: Fetch advanced multi-mode risk analysis for a route.
    * - sanitizeLocation() now uses smart port/city extraction (Phase 1)
-   * - Cache TTL is 24h, key includes mode (Phase 4)
+   * - Cache TTL is 10 min, key includes mode (Phase 4)
    * - Logs [MODE ANALYSIS] (Phase 3)
    * - Logs [CACHE CHECK] (Phase 4)
    */
-  async analyzeRoute(origin, destination, mode = null, radiusKm = 150, minConfidence = 0.2) {
+  async analyzeRoute(origin, destination, mode = null, radiusKm = 150, minConfidence = 0.2, geometry = null) {
     const sanitizedOrigin = sanitizeLocation(origin);
     const sanitizedDest   = sanitizeLocation(destination);
 
-    const engineMode = mode ? ({ ship: 'sea', sea: 'sea', air: 'air', truck: 'road', road: 'road' }[mode] || mode) : 'all';
+    const engineMode = mode ? ({ ship: 'sea', sea: 'sea', air: 'air', truck: 'road', car: 'road', driving: 'road', road: 'road' }[mode] || mode) : 'all';
     const useSingleMode = engineMode !== 'all';
     const modeReduction = useSingleMode ? '67% (3 modes → 1 mode)' : 'none (all modes)';
     console.log(`[MODE ANALYSIS]\nrequested=${mode || 'all'}\nanalyzed=${engineMode}\nmode_reduction=${modeReduction}\nendpoint=${useSingleMode ? 'v5/single' : 'v5'}`);
 
     // Mode-scoped cache key
-    const cacheKey = `risk:${sanitizedOrigin}:${sanitizedDest}:${engineMode}`;
+    const cacheKey = require('node:crypto').createHash('sha256').update(JSON.stringify([
+      this.baseUrl, sanitizedOrigin, sanitizedDest, engineMode, radiusKm, minConfidence, geometry
+    ])).digest('hex');
     const cacheHit = routeRiskCache.has(cacheKey);
     console.log(`[CACHE CHECK] ${cacheKey} → ${cacheHit ? 'HIT' : 'MISS'}`);
 
     if (cacheHit) {
-      console.log(`[GeoRiskService] Cache HIT for route: ${sanitizedOrigin} → ${sanitizedDest} [${engineMode}]`);
-      return routeRiskCache.get(cacheKey);
+
+      return { ...routeRiskCache.get(cacheKey), cached: true };
     }
 
     // Single-mode: fewer retries, shorter timeout (fits Render 30s limit)
     // Multi-mode: more retries, longer timeout (route comparison workflow)
-    const retries = useSingleMode ? 3 : 5;
-    const requestTimeout = useSingleMode ? 30000 : 60000;
-    let delay = 3000;
+    const retries = 2;
+    const requestTimeout = useSingleMode ? 18000 : 30000;
+    let delay = require("node:crypto").randomInt(300, 900);
 
     // Choose endpoint
     const endpoint = useSingleMode
@@ -591,18 +521,27 @@ class GeoRiskService {
     };
     if (useSingleMode) {
       payload.mode = engineMode;
+      if (geometry) payload.geometry = geometry;
     }
 
     const requestStart = Date.now();
-    console.log(`[ML REQUEST]\nurl=${endpoint}\nmode=${engineMode}\norigin=${sanitizedOrigin}\ndestination=${sanitizedDest}`);
+
 
     for (let attempt = 1; attempt <= retries; attempt++) {
       try {
-        console.log(`[GeoRiskService] Posting to ${useSingleMode ? 'v5/single' : 'v5'} API (Attempt ${attempt}/${retries}): ${sanitizedOrigin} → ${sanitizedDest} [${engineMode}]`);
+
         const response = await axios.post(endpoint, payload, {
           timeout: requestTimeout,
         });
 
+        const modes = response.data?.modes;
+        const selected = useSingleMode ? [modes?.[engineMode]] : Object.values(modes || {});
+        if (!selected.length || selected.some(r => !r || !Array.isArray(r.events) ||
+          (!r.events.length && (r.risk_score != null || r.safety_score != null)) ||
+          r.events.some(e => !e || e.seeded || e.provider === 'seed') ||
+          [r.risk_score, r.safety_score].some(v => v != null && !(Number.isFinite(v) && v >= 0 && v <= 1)))) {
+          throw Object.assign(new Error('Invalid risk response'), { code: 'INVALID_RISK' });
+        }
         if (response.data) {
           const mlDuration = Date.now() - requestStart;
           const recMode = response.data.recommended_mode;
@@ -614,7 +553,11 @@ class GeoRiskService {
             console.log(`[ML DURATION]\ngeocoding=${timings.geocoding_ms || 0}ms\nrouting=${timings.route_generation_ms || 0}ms\ndbQuery=${timings.db_query_ms || 0}ms\nzones=${timings.zone_intersection_ms || 0}ms\ntotal=${timings.total_ms}ms`);
           }
 
-          routeRiskCache.set(cacheKey, response.data);
+          response.data.cached = false;
+          response.data.receivedAt = new Date().toISOString();
+          if (selected.every(r => Number.isFinite(r.risk_score)) && routeRiskCache.getStats().keys < 512) {
+            routeRiskCache.set(cacheKey, response.data);
+          }
           return response.data;
         }
       } catch (err) {
@@ -628,7 +571,7 @@ class GeoRiskService {
           throw err;
         }
 
-        const isRetryable = err.code === 'ECONNABORTED' || !err.response || [429, 502, 503, 504].includes(err.response.status);
+        const isRetryable = err.code !== 'INVALID_RISK' && (!err.response || [429, 502, 503, 504].includes(err.response.status));
         if (isRetryable && attempt < retries) {
           console.log(`[ML REQUEST RETRY]\nattempt=${attempt + 1}/${retries}\ndelay=${delay}ms\nreason=${err.code || err.response?.status || 'network_error'}`);
           await new Promise(resolve => setTimeout(resolve, delay));
@@ -707,7 +650,7 @@ class GeoRiskService {
     if (globalAlertsCache.has(cacheKey)) {
       return globalAlertsCache.get(cacheKey);
     }
-    return this.seededAlerts;
+    return [];
   }
 
   async getAlertsAlongRoute(routeCoords) {
@@ -716,7 +659,7 @@ class GeoRiskService {
       const liveAlerts = await this.getLiveIncidents();
       const filtered = this.filterAlertsByRoute(liveAlerts, routeCoords);
       if (filtered.length > 0) {
-        return filtered.map(a => ({ ...a, sourceType: 'LIVE' }));
+        return filtered.map(a => ({ ...a, sourceType: 'CACHED' }));
       }
     } catch (e) {
       console.log('[ALERTS] Live incidents unavailable, falling back to cache');
@@ -731,10 +674,7 @@ class GeoRiskService {
       }
     }
     
-    // Priority 3: Seeded alerts (always available)
-    const seededAlerts = this.seededAlerts || [];
-    const filtered = this.filterAlertsByRoute(seededAlerts, routeCoords);
-    return filtered.map(a => ({ ...a, sourceType: 'SEEDED' }));
+    return [];
   }
   
   filterAlertsByRoute(alerts, routeCoords, radiusKm = 300) {

@@ -335,7 +335,7 @@ class UserController {
         id: item.id,
         isRead: item.isRead,
         readAt: item.readAt,
-        createdAt: item.createdAt,
+        receivedAt: item.createdAt,
         // Notification details
         notificationId: item.notification.id,
         title: item.notification.title,
@@ -584,9 +584,8 @@ class UserController {
 
       // ✅ Store in PushToken model
       const saved = await prisma.pushToken.upsert({
-        where: { token },
+        where: { token, userId },
         update: {
-          userId,
           platform,
           deviceId: deviceId || null,
           userAgent: req.headers["user-agent"] || null,

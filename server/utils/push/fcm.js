@@ -41,7 +41,7 @@ async function sendPushToTokens(tokens, payload) {
   initFirebase();
 
   if (!initialized) {
-    return { successCount: 0, failureCount: tokens.length };
+    return { successCount: 0, failureCount: 0, skipped: true };
   }
 
   if (!tokens || tokens.length === 0) {
@@ -51,6 +51,7 @@ async function sendPushToTokens(tokens, payload) {
   const chunkSize = 500;
   let successCount = 0;
   let failureCount = 0;
+  const successfulTokens = [];
 
   for (let i = 0; i < tokens.length; i += chunkSize) {
     const chunk = tokens.slice(i, i + chunkSize);
@@ -64,13 +65,37 @@ async function sendPushToTokens(tokens, payload) {
       data: payload.data || {},
     };
 
-    const response = await admin.messaging().sendEachForMulticast(message);
+    let response;
+    try {
+      response = await admin.messaging().sendEachForMulticast(message);
+    } catch {
+      failureCount += chunk.length;
+      continue;
+    }
+    response.responses.forEach((r, index) => {
+      if (r.success && r.messageId) successfulTokens.push(chunk[index]);
+    });
 
     successCount += response.successCount;
     failureCount += response.failureCount;
   }
 
-  return { successCount, failureCount };
+  return { successCount, failureCount, successfulTokens };
 }
 
-module.exports = { sendPushToTokens };
+// FCM acceptance is per device, tracking rows are per user.
+async function recordPushResults(prisma, notificationId, devices, result) {
+  const accepted = new Set(result.successfulTokens || []);
+  const users = new Set(devices.filter(d => accepted.has(d.token)).map(d => d.userId));
+  const where = { notificationId, channel: 'push' };
+  await prisma.deliveryTracking.updateMany({
+    where: { ...where, userId: { notIn: [...users] } },
+    data: { status: result.skipped ? 'skipped' : 'failed', sentAt: null }
+  });
+  if (users.size) await prisma.deliveryTracking.updateMany({
+    where: { ...where, userId: { in: [...users] } },
+    data: { status: 'sent', sentAt: new Date() }
+  });
+}
+
+module.exports = { sendPushToTokens, recordPushResults };

@@ -1,6 +1,7 @@
+const emailTracking = require('../../src/core/services/emailTracking');
 const cron = require('node-cron');
 const { prisma } = require('../dbConnector');
-const { sendPushToTokens } = require('../push/fcm');
+const { sendPushToTokens, recordPushResults } = require('../push/fcm');
 const ejs = require('ejs');
 
 class BroadcastScheduler {
@@ -160,24 +161,7 @@ class BroadcastScheduler {
 
             pushSent = pushResult.successCount || 0;
 
-            // Update delivery tracking for successful pushes
-            for (const token of pushResult.successfulTokens || []) {
-              const tokenRecord = pushTokens.find(t => t.token === token);
-              if (tokenRecord) {
-                await prisma.deliveryTracking.updateMany({
-                  where: {
-                    notificationId: notification.id,
-                    userId: tokenRecord.userId,
-                    channel: 'push',
-                  },
-                  data: {
-                    status: 'sent',
-                    sentAt: new Date(),
-                    deviceToken: token,
-                  },
-                });
-              }
-            }
+            await recordPushResults(prisma, notification.id, pushTokens, pushResult);
           }
         }
 
@@ -200,7 +184,7 @@ class BroadcastScheduler {
                 });
               }
 
-              await this.emailService.sendHtmlEmail(
+              const delivery = await this.emailService.sendHtmlEmail(
                 user.email,
                 notification.emailSubject || notification.title,
                 htmlContent
@@ -214,12 +198,11 @@ class BroadcastScheduler {
                   channel: 'email',
                 },
                 data: {
-                  status: 'sent',
-                  sentAt: new Date(),
+                  ...emailTracking(delivery),
                 },
               });
 
-              emailSent++;
+              if (emailTracking(delivery).status === 'sent') emailSent++;
             } catch (error) {
               console.error(`Failed to send email to ${user.email}:`, error.message);
               
@@ -243,7 +226,8 @@ class BroadcastScheduler {
           where: { id: notification.id },
           data: {
             sendMode: 'NOW',
-            status: 'COMPLETED',
+            status: (notification.sendEmail && !emailSent) || (notification.sendPush && !pushSent)
+              ? (inAppCreated || pushSent || emailSent ? 'PARTIAL' : 'SKIPPED') : 'COMPLETED',
             scheduledAt: null,
             inAppCreated,
             pushSent,

@@ -532,6 +532,7 @@ model ChatState {
 }
 
 model RiskJob {
+  ownerId String? @db.ObjectId
   id          String   @id @default(auto()) @map("_id") @db.ObjectId
   jobId       String   @unique
   status      String   @default("processing")

@@ -3,3 +3,12 @@ node_modules
 .env
 firebase/serviceAccountKey.json
 
+
+.env.*
+!.env.example
+*.log
+*.pem
+*.key
+*serviceAccount*.json
+uploads/
+datasets/og_image_cache.json

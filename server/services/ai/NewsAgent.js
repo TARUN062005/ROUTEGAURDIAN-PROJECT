@@ -1,18 +1,15 @@
-class NewsAgent {
-  async evaluateRisk(region) {
-    try {
-      // Mock logic for NewsAPI + NLP keywords (war, strike, protest)
-      const mockRisk = Math.random();
-      return {
-        source: 'news',
-        score: mockRisk,
-        metadata: { keywordsDetected: mockRisk > 0.8 ? ['strike', 'protest'] : [] }
-      };
-    } catch (error) {
-      console.error('NewsAgent Error:', error);
-      return { source: 'news', score: 0.2, metadata: { error: 'Fallback used' } };
-    }
+exports.analyze = (events = [], risk) => {
+  const unique = new Map();
+  for (const e of events) {
+    const id = e.canonical_event_id || e.event_id;
+    if (!id || e.seeded || e.provider === 'seed' || !Number.isFinite(Date.parse(e.published_at))) continue;
+    unique.set(id, {
+      id, provider: e.provider, url: e.source_url, publishedAt: e.published_at,
+      ingestedAt: e.ingested_at, confidence: e.confidence, credibility: e.credibility,
+      status: e.corroboration_count > 1 ? 'CORROBORATED' : 'UNVERIFIED'
+    });
   }
-}
-
-module.exports = new NewsAgent();
+  const available = unique.size && Number.isFinite(risk) && risk >= 0 && risk <= 100;
+  return { status: available ? 'REPORTED' : 'UNAVAILABLE',
+    score: available ? risk / 100 : null, evidence: [...unique.values()] };
+};

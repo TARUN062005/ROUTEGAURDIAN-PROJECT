@@ -1,3 +1,9 @@
+function isSuperAdmin(user) {
+  return user?.role === 'ADMIN' && (process.env.SUPER_ADMIN_IDS || '').split(',')
+    .map(id => id.trim()).filter(Boolean).includes(user.id);
+}
+const { digest, matches } = require('../src/core/auth/sessionToken');
+const emailTracking = require('../src/core/services/emailTracking');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const ejs = require('ejs');
@@ -7,7 +13,7 @@ const ActivityService = require('../src/core/services/ActivityService');
 const EmailService = require('../src/core/services/EmailService');
 
 // ✅ NEW: FCM push sender
-const { sendPushToTokens } = require('../utils/push/fcm');
+const { sendPushToTokens, recordPushResults } = require('../utils/push/fcm');
 
 const userService = new UserService();
 const emailService = new EmailService();
@@ -516,7 +522,7 @@ class AdminController {
         await prisma.session.create({
           data: {
             userId: adminId,
-            token,
+            token: digest(token),
             userAgent: req.headers['user-agent'],
             ipAddress: req.ip,
             expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
@@ -556,8 +562,9 @@ class AdminController {
 
       const currentToken = req.headers.authorization?.split(' ')[1];
       const sessionsWithCurrent = sessions.map((session) => ({
-        ...session,
-        isCurrent: session.token === currentToken,
+        id: session.id, createdAt: session.createdAt, expiresAt: session.expiresAt,
+        ipAddress: session.ipAddress, userAgent: session.userAgent,
+        isCurrent: matches(session.token, currentToken),
       }));
 
       res.status(200).json({
@@ -593,7 +600,7 @@ class AdminController {
         });
       }
 
-      if (session.token === currentToken) {
+      if (matches(session.token, currentToken)) {
         return res.status(400).json({
           success: false,
           message: 'Cannot revoke current session',
@@ -785,7 +792,7 @@ class AdminController {
         success: true,
         permissions: permissions.map((p) => p.permission),
         allPermissions,
-        isSuperAdmin: req.user.role === 'ADMIN',
+        isSuperAdmin: isSuperAdmin(req.user),
       });
     } catch (err) {
       console.error('Admin getAdminPermissions error:', err.message);
@@ -802,7 +809,7 @@ class AdminController {
       const { adminId } = req.params;
       const { permissions } = req.body;
 
-      if (req.user.role !== 'ADMIN') {
+      if (!isSuperAdmin(req.user)) {
         return res.status(403).json({
           success: false,
           message: 'Only super admin can update permissions',
@@ -1043,6 +1050,7 @@ class AdminController {
   }
 
   async changeUserRole(req, res) {
+    if (!isSuperAdmin(req.user)) return res.status(403).json({ success: false, message: 'Super admin required' });
     try {
       const adminId = req.user.id;
       const userId = req.params.id;
@@ -1314,9 +1322,6 @@ class AdminController {
           _count: {
             select: {
               userNotifications: true,
-              userNotifications: {
-                where: { isRead: true },
-              },
             },
           },
         },
@@ -1338,7 +1343,7 @@ class AdminController {
         notification,
         stats: {
           totalRecipients: notification._count.userNotifications,
-          readCount: notification._count.userNotifications?.where?.isRead || 0,
+          readCount: await prisma.userNotification.count({ where: { notificationId, isRead: true } }),
           deliveryStats,
         },
       });
@@ -1443,6 +1448,10 @@ class AdminController {
   // -----------------------------------------------------------
 
   async sendBroadcastEmail(req, res) {
+    if (!emailService.isEnabled) {
+      await this.logAdminAction(req.user.id, 'BROADCAST_EMAIL_SKIPPED', null, 'Email disabled', req.ip);
+      return res.status(503).json({ success: false, status: 'skipped', message: 'Email disabled' });
+    }
     try {
       const adminId = req.user.id;
       const { subject, message } = req.body;
@@ -1465,6 +1474,7 @@ class AdminController {
 
       const emails = users.map((u) => u.email).filter(Boolean);
 
+      let accepted = 0;
       const chunkSize = 50;
 
       for (let i = 0; i < emails.length; i += chunkSize) {
@@ -1472,25 +1482,26 @@ class AdminController {
 
         for (const email of chunk) {
           try {
-            await emailService.sendGenericEmail(email, subject, message);
+            const result = await emailService.sendGenericEmail(email, subject, message);
+            if (emailTracking(result).status === 'sent') accepted++;
           } catch (e) {
-            console.error('Email send failed:', email, e.message);
+            console.error('Email provider failed');
           }
         }
       }
 
       await this.logAdminAction(
         adminId,
-        'BROADCAST_EMAIL_SENT',
+        'BROADCAST_EMAIL_RESULT',
         null,
-        `Broadcast email sent to ${emails.length} users: ${subject}`,
+        `Provider accepted ${accepted} messages`,
         req.ip
       );
 
       res.status(200).json({
         success: true,
         message: 'Broadcast email sending finished',
-        totalRecipients: emails.length,
+        accepted, totalRecipients: emails.length,
       });
     } catch (err) {
       console.error('Admin sendBroadcastEmail error:', err.message);
@@ -1837,11 +1848,7 @@ class AdminController {
 
             pushSent = pushResult.successCount || 0;
 
-            // mark push for all recipients as sent/failed based on result
-            await prisma.deliveryTracking.updateMany({
-              where: { notificationId: createdNotification.id, channel: "push" },
-              data: { status: pushSent > 0 ? "sent" : "failed", sentAt: new Date() },
-            });
+            await recordPushResults(prisma, createdNotification.id, pushTokens, pushResult);
           }
         } catch (err) {
           console.error("Push delivery failed:", err.message);
@@ -1893,7 +1900,7 @@ class AdminController {
                       });
                     }
 
-                    await emailService.sendHtmlEmail(user.email, finalSubject, htmlContent);
+                    const delivery = await emailService.sendHtmlEmail(user.email, finalSubject, htmlContent);
 
                     await prisma.deliveryTracking.updateMany({
                       where: {
@@ -1901,10 +1908,11 @@ class AdminController {
                         userId: user.id,
                         channel: "email",
                       },
-                      data: { status: "sent", sentAt: new Date() },
+                      data: { ...emailTracking(delivery) },
                     });
 
-                    successCount++;
+                    if (emailTracking(delivery).status === 'sent') successCount++;
+                    else if (emailTracking(delivery).status === 'failed') failCount++;
                   } catch (err) {
                     await prisma.deliveryTracking.updateMany({
                       where: {
@@ -1933,7 +1941,7 @@ class AdminController {
 
             // final notification status after email
             const newStatus =
-              successCount > 0 && failCount > 0
+              !emailService.isEnabled ? "SKIPPED" : successCount > 0 && failCount > 0
                 ? "PARTIAL"
                 : successCount > 0
                   ? "COMPLETED"
@@ -1991,7 +1999,8 @@ class AdminController {
         totalUsers: users.length,
         inAppCreated,
         pushSent,
-        emailQueued: sendEmail ? users.filter((u) => u.email && u.emailSubscribed).length : 0,
+        emailStatus: sendEmail && !emailService.isEnabled ? 'disabled' : undefined,
+        emailQueued: sendEmail && emailService.isEnabled ? users.filter((u) => u.email && u.emailSubscribed).length : 0,
         status: sendEmail ? "PROCESSING" : "COMPLETED",
       });
     } catch (err) {

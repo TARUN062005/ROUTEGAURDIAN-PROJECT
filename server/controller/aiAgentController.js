@@ -755,7 +755,7 @@ Answer:`;
         let weatherReports = [];
         try {
             const [riskRes, weatherRes] = await Promise.all([
-                geoRiskService.analyzeRoute(finalStart.display_name, finalEnd.display_name).catch(() => null),
+                geoRiskService.analyzeRoute(finalStart.display_name, finalEnd.display_name, mode, 150, 0.2, route.geometry.coordinates || route.geometry).catch(() => null),
                 aiRouteController.getWeatherAlongRoute(route.geometry.coordinates || route.geometry, mode)
             ]);
             geoRiskResult = riskRes;
@@ -770,7 +770,7 @@ Answer:`;
         const riskScore = geoRiskResult && modeResult?.risk_score != null ? Math.round(modeResult.risk_score * 100) : null;
         const safetyScore = geoRiskResult && modeResult?.safety_score != null ? Math.round(modeResult.safety_score * 100) : null;
 
-        let weatherImpact = 'LOW';
+        let weatherImpact = weatherReports.length ? 'LOW' : 'UNKNOWN';
         const hasCriticalWeather = weatherReports.some(w => w.severity === 'CRITICAL');
         const hasCautionWeather = weatherReports.some(w => w.severity === 'CAUTION');
         if (hasCriticalWeather) weatherImpact = 'HIGH';
@@ -778,7 +778,7 @@ Answer:`;
 
         // Generate report (Gemini or deterministic fallback)
         let aiReport = null;
-        if (geoRiskResult) {
+        if (riskScore != null && safetyScore != null && weatherReports.length) {
             if (GEMINI_KEY) {
                 try {
                     const genAI = new GoogleGenerativeAI(GEMINI_KEY);
@@ -813,7 +813,7 @@ Generate a JSON object matching this schema (do not include markdown syntax or e
                     const text = result.response.text();
                     const match = text.match(/\{[\s\S]*?\}/);
                     if (match) {
-                        aiReport = JSON.parse(match[0]);
+                        aiReport = { ...JSON.parse(match[0]), generated: true };
                     }
                 } catch (err) {
                     console.warn('[AGENT] Gemini report generation failed:', err.message);
@@ -855,11 +855,11 @@ Generate a JSON object matching this schema (do not include markdown syntax or e
             // Degraded fallback report
             aiReport = {
                 weatherImpact,
-                geopoliticalImpact: 'LOW',
+                geopoliticalImpact: 'UNKNOWN',
                 affectedRegions: weatherReports.map(w => w.place?.split(',')[0]).filter(Boolean).slice(0, 3),
-                threats: ['Geopolitical risk service currently offline.'],
+                threats: ['Incomplete assessment. Verify sources before proceeding.'],
                 alternativeModes: [],
-                recommendedAction: hasCriticalWeather ? 'Reroute' : hasCautionWeather ? 'Delay' : 'Proceed',
+                recommendedAction: hasCriticalWeather ? 'Reroute' : hasCautionWeather ? 'Delay' : 'Review manually',
                 confidenceScore: 0,
                 riskAssessment: 'Risk Analysis Unavailable',
                 executiveSummary: 'Risk Analysis Unavailable',
@@ -867,6 +867,12 @@ Generate a JSON object matching this schema (do not include markdown syntax or e
             };
         }
 
+        aiReport.provenance = {
+            generated: aiReport.generated === true, cached: !!geoRiskResult?.cached,
+            model: modeResult?.model_version, geometryMethod: modeResult?.geometry_method || 'independent-unverified',
+            degraded: riskScore == null || !weatherReports.length || !!modeResult?.degraded,
+            events: modeResult?.events || []
+        };
         // Route duplication check using routeHash
         const crypto = require('crypto');
         let routeHash = null;

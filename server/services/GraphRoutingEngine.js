@@ -1,67 +1,17 @@
-class GraphRoutingEngine {
-  constructor() {
-    // Mock graph representation
-    this.graph = {
-      'A': { 'B': 100, 'C': 150 },
-      'B': { 'D': 200, 'E': 100 },
-      'C': { 'E': 120, 'F': 200 },
-      'D': { 'G': 100 },
-      'E': { 'G': 150 },
-      'F': { 'G': 80 },
-      'G': {}
-    };
-  }
+exports.valid = points => Array.isArray(points) && points.length >= 2 && points.length <= 5000 &&
+  points.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) &&
+    Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90);
 
-  calculateShortestPath(startNode, endNode, nodeRiskScores = {}) {
-    const distances = {};
-    const previous = {};
-    const unvisited = new Set(Object.keys(this.graph));
-
-    for (let node of unvisited) distances[node] = Infinity;
-    distances[startNode] = 0;
-
-    while (unvisited.size > 0) {
-      let currNode = null;
-      for (let node of unvisited) {
-        if (!currNode || distances[node] < distances[currNode]) {
-          currNode = node;
-        }
-      }
-
-      if (distances[currNode] === Infinity || currNode === endNode) break;
-
-      unvisited.delete(currNode);
-
-      for (let neighbor in this.graph[currNode]) {
-        let baseDistance = this.graph[currNode][neighbor];
-        let riskModifier = nodeRiskScores[neighbor] || 0;
-        let weightedDistance = baseDistance * (1 + riskModifier);
-
-        let alt = distances[currNode] + weightedDistance;
-        if (alt < distances[neighbor]) {
-          distances[neighbor] = alt;
-          previous[neighbor] = currNode;
-        }
-      }
-    }
-
-    let path = [];
-    let curr = endNode;
-    while (curr) {
-      path.unshift(curr);
-      curr = previous[curr];
-    }
-
-    return { path, cost: distances[endNode] };
-  }
-
-  getAlternativePaths(startNode, endNode, bestPath) {
-    // Mock generating alternatives
-    return [
-      { path: [startNode, 'C', 'F', endNode], cost: 250 },
-      { path: [startNode, 'B', 'D', endNode], cost: 350 }
-    ].filter(p => JSON.stringify(p.path) !== JSON.stringify(bestPath.path));
-  }
-}
-
-module.exports = new GraphRoutingEngine();
+// Each complete provider route is a parallel edge. Splitting or splicing
+// polylines would lose turn restrictions and mode-specific constraints.
+exports.rank = routes => {
+  const candidates = routes.filter(r => exports.valid(r.geometry?.coordinates) &&
+    Number.isFinite(r.distance) && r.distance > 0);
+  const comparable = candidates.length > 0 && candidates.every(r =>
+    Number.isFinite(r.exposure) && r.exposure >= 0 && r.exposure <= 1);
+  const ranked = candidates.map(r => ({ ...r,
+    cost: r.distance * (comparable ? 1 + r.exposure : 1)
+  })).sort((a, b) => a.cost - b.cost);
+  return { bestRoute: ranked[0] ?? null, alternatives: ranked.slice(1),
+    basis: comparable ? 'distance-times-one-plus-risk' : 'distance-only', degraded: !comparable };
+};

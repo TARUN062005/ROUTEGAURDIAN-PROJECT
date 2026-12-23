@@ -38,6 +38,7 @@ app.use(compression({ threshold: 0 }));
 app.set('trust proxy', 1);
 
 // ✅ INITIALIZE BROADCAST SCHEDULER (IMPORTANT FOR SCHEDULED NOTIFICATIONS)
+let databaseReady = false;
 let broadcastScheduler;
 let emailService;
 
@@ -109,18 +110,6 @@ const corsOptions = {
     if (!origin) return callback(null, true);
 
     if (allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
-
-    // Allow Replit preview/proxy domains only in development
-    if (process.env.NODE_ENV !== 'production') {
-      if (origin.endsWith('.replit.dev') || origin.endsWith('.repl.co') || origin.endsWith('.sisko.replit.dev')) {
-        return callback(null, true);
-      }
-    }
-
-    if (process.env.NODE_ENV === 'development') {
-      console.warn(`⚠️  CORS warning: Allowing non-listed origin in development: ${origin}`);
       return callback(null, true);
     }
 
@@ -287,19 +276,11 @@ app.use(cookieParser());
  */
 app.use((req, res, next) => {
   const start = Date.now();
-  const timestamp = new Date().toISOString();
-
-  console.log(`[${timestamp}] 📥 ${req.method} ${req.originalUrl}`, {
-    ip: req.ip || req.connection.remoteAddress,
-    userAgent: req.headers['user-agent']?.substring(0, 100) || 'Unknown',
-    origin: req.headers.origin || 'No origin',
-  });
-
   res.on('finish', () => {
     const duration = Date.now() - start;
     const statusColor = res.statusCode >= 400 ? '❌' : res.statusCode >= 300 ? '⚠️' : '✅';
     console.log(
-      `[${new Date().toISOString()}] ${statusColor} ${req.method} ${req.originalUrl} ${res.statusCode} ${duration}ms`
+      `[${new Date().toISOString()}] ${statusColor} ${req.method} ${req.path} ${res.statusCode} ${duration}ms`
     );
   });
 
@@ -337,18 +318,9 @@ if (process.env.SERVE_ADMIN_CLIENT === 'true') {
  * ------------------ HEALTH & INFO ------------------
  */
 app.get('/health', (req, res) => {
-  try {
-    const GeoRiskWarmupService = require('./services/GeoRiskWarmupService');
-    GeoRiskWarmupService.triggerWarmup().catch(err => {
-      console.warn('[Warmup] GeoRisk ML Model trigger error:', err.message);
-    });
-  } catch (wErr) {
-    console.warn('[Warmup] Failed to import/execute GeoRiskWarmupService:', wErr.message);
-  }
-
   res.status(200).json({
     success: true,
-    status: 'healthy',
+    status: databaseReady ? 'healthy' : 'degraded',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
     memory: process.memoryUsage(),
@@ -356,7 +328,7 @@ app.get('/health', (req, res) => {
     version: process.env.npm_package_version || '1.0.0',
     services: {
       broadcastScheduler: broadcastScheduler ? 'active' : 'inactive',
-      emailService: emailService ? 'active' : 'inactive',
+      emailService: emailService?.isEnabled ? 'active' : 'disabled',
     },
   });
 });
@@ -391,7 +363,7 @@ app.get('/', (req, res) => {
     },
     features: {
       broadcast: '✅ Enabled with scheduler support',
-      pushNotifications: '✅ Enabled',
+      pushNotifications: 'Requires Firebase configuration and device enrollment',
       emailTemplates: '✅ Enabled with EJS support',
       scheduledBroadcasts: '✅ Enabled',
       deliveryTracking: '✅ Enabled',
@@ -430,7 +402,7 @@ app.get('/api/docs', (req, res) => {
     features: {
       broadcastSystem: '✅ Complete with scheduling and analytics',
       emailTemplates: '✅ EJS template support',
-      pushNotifications: '✅ Web/Android/iOS support',
+      pushNotifications: 'Requires Firebase configuration and device enrollment',
       deliveryTracking: '✅ Real-time analytics',
     },
     endpoints: {
@@ -646,22 +618,13 @@ process.on('SIGINT', gracefulShutdown);
  */
 const startServer = async () => {
   try {
-    await ConnectDb();
-    console.log('✅ Database connected successfully');
-
-    // Initialize services
-    await initializeServices();
-
-    console.log('🔄 Checking/creating admin user...');
-    const adminUser = await seedAdmin();
-    if (adminUser) {
-      console.log('✅ Admin user ready:', adminUser.email);
-    } else {
-      console.log('⚠️  Admin user already exists or could not be created');
+    databaseReady = await ConnectDb();
+    if (databaseReady) {
+      await initializeServices();
+      if (process.env.SEED_ADMIN_ON_START === 'true') await seedAdmin();
     }
-
     const port = process.env.PORT || 8000;
-    const host = '0.0.0.0';
+    const host = process.env.HOST || '0.0.0.0';
 
     server = app.listen(port, host, () => {
       console.log('\n' + '='.repeat(70));

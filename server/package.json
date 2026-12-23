@@ -7,13 +7,14 @@
     "dev": "nodemon index.js",
     "postinstall": "node scripts/patch-searoute-ts.js",
     "start": "node --experimental-specifier-resolution=node index.js",
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test tests/route.test.js",
     "seed:admin": "node scripts/seedAdmin.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "ipaddr.js": "1.9.1",
     "@google/generative-ai": "^0.24.1",
     "@prisma/client": "^5.0.0",
     "axios": "^1.6.0",

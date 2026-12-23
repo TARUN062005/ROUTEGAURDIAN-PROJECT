@@ -1,31 +1,18 @@
-const graphEngine = require('./GraphRoutingEngine');
-const riskEngine = require('./RiskScoringEngine');
-
-class RouteOptimizationService {
-  async optimize(source, destination) {
-    // 1. Initial risk assessment to get weights (mocking globally for now)
-    const riskAnalysis = await riskEngine.analyzeRisk({ region: 'global' });
-    
-    // Assume high risk penalizes certain nodes
-    const nodeRisks = {
-      'B': riskAnalysis.finalScore > 0.5 ? 2.0 : 0,
-      'C': riskAnalysis.factors.weather.score > 0.7 ? 1.5 : 0
-    };
-
-    // 2. Compute best path using adjusted weights
-    const bestRoute = graphEngine.calculateShortestPath(source, destination, nodeRisks);
-    const alternatives = graphEngine.getAlternativePaths(source, destination, bestRoute);
-
-    return {
-      bestRoute: {
-        path: bestRoute.path,
-        totalCost: bestRoute.cost
-      },
-      alternatives: alternatives,
-      globalRiskScore: riskAnalysis.finalScore,
-      riskDrivers: riskAnalysis.factors
-    };
-  }
-}
-
-module.exports = new RouteOptimizationService();
+const graph = require('./GraphRoutingEngine');
+exports.optimize = async (routes, { origin, destination, vehicle }) => {
+  const geo = require('./GeoRiskService');
+  const candidates = routes.filter(r => graph.valid(r.geometry?.coordinates)).slice(0, 3);
+  return graph.rank(await Promise.all(candidates.map(async r => {
+    try {
+      const response = await geo.analyzeRoute(origin, destination, vehicle, 150, 0.2, r.geometry.coordinates);
+      const m = Object.values(response.modes)[0];
+      if (m.geometry_method === 'supplied' && m.events.length && !m.degraded) {
+        return { ...r, exposure: m.risk_score, evidence: m.events, cached: response.cached,
+          model: m.model_version, analyzedAt: response.analyzed_at };
+      }
+    } catch {
+      // Distance is still meaningful, but incomparable risk cannot rank routes.
+    }
+    return { ...r, exposure: null };
+  })));
+};

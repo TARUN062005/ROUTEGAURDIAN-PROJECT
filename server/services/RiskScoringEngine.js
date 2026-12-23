@@ -1,49 +1,11 @@
-const weatherAgent = require('./ai/WeatherAgent');
-const trafficAgent = require('./ai/TrafficAgent');
-const newsAgent = require('./ai/NewsAgent');
-const RiskLog = null;
+const weather = require('./ai/WeatherAgent');
+const traffic = require('./ai/TrafficAgent');
+const news = require('./ai/NewsAgent');
 
-class RiskScoringEngine {
-  constructor() {
-    this.weights = {
-      weather: process.env.WEIGHT_WEATHER || 0.4,
-      traffic: process.env.WEIGHT_TRAFFIC || 0.3,
-      news: process.env.WEIGHT_NEWS || 0.3
-    };
-  }
-
-  async analyzeRisk(routeData, shipmentId = null) {
-    const [weatherRes, trafficRes, newsRes] = await Promise.all([
-      weatherAgent.evaluateRisk(routeData.coords || {}),
-      trafficAgent.evaluateRisk(routeData.nodes || []),
-      newsAgent.evaluateRisk(routeData.region || 'global')
-    ]);
-
-    const finalScore = 
-      (weatherRes.score * this.weights.weather) +
-      (trafficRes.score * this.weights.traffic) +
-      (newsRes.score * this.weights.news);
-
-    if (RiskLog) {
-      const logEntry = new RiskLog({
-        routeId: routeData.id || 'unknown',
-        shipmentId,
-        factors: {
-          weather: weatherRes.score,
-          traffic: trafficRes.score,
-          news: newsRes.score
-        },
-        finalScore
-      });
-      // Non-blocking log save
-      logEntry.save().catch(err => console.error('Failed to save risk log:', err));
-    }
-
-    return {
-      finalScore,
-      factors: { weather: weatherRes, traffic: trafficRes, news: newsRes }
-    };
-  }
-}
-
-module.exports = new RiskScoringEngine();
+exports.analyzeRisk = ({ reports, events, risk }) => {
+  const factors = { weather: weather.analyze(reports), traffic: traffic.analyze(), news: news.analyze(events, risk) };
+  const scores = [factors.weather.score, factors.news.score];
+  // A conservative operational screen, separate from the Geo Engine's probability scale.
+  return { factors, method: 'maximum-hazard-v1', degraded: scores.includes(null),
+    finalScore: scores.includes(null) ? null : Math.max(...scores) };
+};

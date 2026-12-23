@@ -28,18 +28,8 @@ class PushController {
       });
 
       if (existing) {
-        // If token exists but belongs to different user, reassign it
         if (existing.userId !== userId) {
-          await prisma.pushToken.update({
-            where: { token },
-            data: {
-              userId,
-              platform: platform || 'WEB',
-              deviceId: deviceId || null,
-              userAgent: req.headers['user-agent'] || null,
-              lastUsed: new Date(),
-            },
-          });
+          return res.status(409).json({ success: false, message: 'Device already registered' });
         } else {
           await prisma.pushToken.update({
             where: { token },

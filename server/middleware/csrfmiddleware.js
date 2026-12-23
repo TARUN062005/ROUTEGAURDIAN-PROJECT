@@ -62,13 +62,7 @@ const csrfProtection = (req, res, next) => {
 
   const match = (csrfCookie && csrfHeader && csrfCookie === csrfHeader);
 
-  // Print diagnostic log for all mutating requests
-  const cookieNames = req.cookies ? Object.keys(req.cookies) : [];
-  const userId = req.user ? req.user.id : 'N/A';
-  console.log(`[CSRF DIAGNOSTIC] Method: ${req.method}, Path: ${req.path}, OriginalUrl: ${req.originalUrl}, reqPathClean: ${reqPathClean}, origPathClean: ${origPathClean}, CookieKeys: ${JSON.stringify(cookieNames)}, CookieVal: ${csrfCookie ? 'Present' : 'Missing'}, HeaderVal: ${csrfHeader ? 'Present' : 'Missing'}, Match: ${match ? 'Pass' : 'Mismatch'}, UserID: ${userId}`);
-
   if (!match) {
-    console.warn(`[SECURITY] CSRF Validation Failed. IP: ${req.ip || 'Unknown'}, Path: ${req.path}, OriginalUrl: ${req.originalUrl}, Cookie: ${csrfCookie ? 'Present' : 'Missing'}, Header: ${csrfHeader ? 'Present' : 'Missing'}`);
     return res.status(403).json({
       success: false,
       message: 'CSRF Validation Failed'

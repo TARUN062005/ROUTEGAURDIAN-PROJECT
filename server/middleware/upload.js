@@ -9,18 +9,6 @@ if (!fs.existsSync(UPLOAD_DIR)) {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 }
 
-// Storage config
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, UPLOAD_DIR);
-  },
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname || "").toLowerCase();
-    const filename = `profile_${Date.now()}${ext}`;
-    cb(null, filename);
-  },
-});
-
 const ALLOWED_EXTS = ['.jpg', '.jpeg', '.png', '.gif', '.webp'];
 const ALLOWED_MIMES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
@@ -42,11 +30,30 @@ const fileFilter = (req, file, cb) => {
 
 // Multer instance
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   fileFilter,
   limits: {
     fileSize: 2 * 1024 * 1024, // 2MB
   },
 });
 
-module.exports = upload;
+function imageMatches(file) {
+  const { buffer, mimetype } = file;
+  const ext = path.extname(file.originalname).toLowerCase();
+  const header = buffer.subarray(0, 12).toString('hex');
+  if (ext === '.jpg' || ext === '.jpeg') return mimetype === 'image/jpeg' && header.startsWith('ffd8ff');
+  if (ext === '.png') return mimetype === 'image/png' && header.startsWith('89504e470d0a1a0a');
+  if (ext === '.gif') return mimetype === 'image/gif' && /^474946383[79]61/.test(header);
+  return ext === '.webp' && mimetype === 'image/webp' && /^52494646.{8}57454250/.test(header);
+}
+
+exports.imageMatches = imageMatches;
+exports.single = field => (req, res, next) => upload.single(field)(req, res, async error => {
+  if (error || (req.file && !imageMatches(req.file))) return res.status(400).json({ error: 'Invalid image' });
+  if (!req.file) return next();
+  try {
+    req.file.filename = 'profile_' + require('node:crypto').randomUUID() + path.extname(req.file.originalname).toLowerCase();
+    await fs.promises.writeFile(path.join(UPLOAD_DIR, req.file.filename), req.file.buffer, { flag: 'wx' });
+    next();
+  } catch (err) { next(err); }
+});

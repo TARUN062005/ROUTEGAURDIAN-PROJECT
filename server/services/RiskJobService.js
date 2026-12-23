@@ -31,11 +31,19 @@ class RiskJobService {
 
   // ─── Job CRUD (Persistent + In-Memory L1 Cache) ──────────────────────
 
+  remember(job) {
+    if (this.jobCache.size >= 512 && !this.jobCache.has(job.id)) {
+      const completed = [...this.jobCache.values()].find(item => item.status !== 'processing');
+      if (completed) this.jobCache.delete(completed.id);
+    }
+    this.jobCache.set(job.id, job);
+  }
+
   async saveJob(job) {
     const updatedJob = { ...job, updatedAt: new Date() };
     
     // L1: Always update in-memory cache
-    this.jobCache.set(job.id, updatedJob);
+    this.remember(updatedJob);
     
     // L2: Persist to database
     const prisma = this._getPrisma();
@@ -45,6 +53,7 @@ class RiskJobService {
           where: { jobId: job.id },
           create: {
             jobId: job.id,
+            ownerId: job.ownerId,
             status: job.status,
             origin: job.origin,
             destination: job.destination,
@@ -81,7 +90,7 @@ class RiskJobService {
         });
         if (dbJob) {
           const job = {
-            id: dbJob.jobId,
+            id: dbJob.jobId, ownerId: dbJob.ownerId,
             status: dbJob.status,
             origin: dbJob.origin,
             destination: dbJob.destination,
@@ -94,7 +103,7 @@ class RiskJobService {
             updatedAt: dbJob.updatedAt,
           };
           // Warm L1 cache
-          this.jobCache.set(jobId, job);
+          this.remember(job);
           return job;
         }
       } catch (e) {
@@ -107,42 +116,14 @@ class RiskJobService {
 
   // ─── Cache Helpers ────────────────────────────────────────────────────
 
-  async getCachedResult(origin, destination, mode) {
-    const geoRiskService = require('./GeoRiskService');
-    const sanitizedOrigin = geoRiskService.sanitizeLocation(origin);
-    const sanitizedDest = geoRiskService.sanitizeLocation(destination);
-    const engineMode = mode ? ({ ship: 'sea', sea: 'sea', air: 'air', truck: 'road', road: 'road' }[mode] || mode) : 'all';
-    const cacheKey = `risk:${sanitizedOrigin}:${sanitizedDest}:${engineMode}`;
-    
-    if (geoRiskService.routeRiskCache && geoRiskService.routeRiskCache.has(cacheKey)) {
-      return geoRiskService.routeRiskCache.get(cacheKey);
+  async createJob(origin, destination, mode, routeCoords, distance, duration, ownerId) {
+    if (!ownerId) throw new Error('Authenticated owner required');
+    if (this.jobCache.size >= 512 && [...this.jobCache.values()].every(j => j.status === 'processing')) {
+      throw new Error('Risk queue full');
     }
-    return null;
-  }
-
-  async cacheResult(origin, destination, mode, result) {
-    const geoRiskService = require('./GeoRiskService');
-    const sanitizedOrigin = geoRiskService.sanitizeLocation(origin);
-    const sanitizedDest = geoRiskService.sanitizeLocation(destination);
-    const engineMode = mode ? ({ ship: 'sea', sea: 'sea', air: 'air', truck: 'road', road: 'road' }[mode] || mode) : 'all';
-    const cacheKey = `risk:${sanitizedOrigin}:${sanitizedDest}:${engineMode}`;
-    
-    if (geoRiskService.routeRiskCache) {
-      geoRiskService.routeRiskCache.set(cacheKey, result);
-    }
-  }
-
-  // ─── Job Creation ─────────────────────────────────────────────────────
-
-  async createJob(origin, destination, mode, routeCoords, distance, duration) {
-    const cached = await this.getCachedResult(origin, destination, mode);
-    if (cached) {
-      return { status: 'completed', result: cached };
-    }
-    
-    const jobId = `risk_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const jobId = require('node:crypto').randomUUID();
     const job = {
-      id: jobId,
+      id: jobId, ownerId,
       status: 'processing',
       origin,
       destination,
@@ -163,7 +144,7 @@ class RiskJobService {
     
     await this.saveJob(job);
     
-    console.log(`[RISK JOB CREATED] jobId=${jobId} route=${origin}→${destination} mode=${mode || 'all'}`);
+
     
     // Start background processing (multi-level pipeline)
     this.processJob(jobId);
@@ -178,7 +159,7 @@ class RiskJobService {
     if (!job) return;
     
     const pipelineStart = Date.now();
-    console.log(`[RISK JOB STARTED] jobId=${jobId} route=${job.origin}→${job.destination} mode=${job.mode || 'all'}`);
+
     
     try {
       const result = await this.runMultiLevelPipeline(job);
@@ -189,7 +170,7 @@ class RiskJobService {
       job.progress.riskScore = result.riskEngineStatus === 'COMPLETED' ? 'completed' : 'failed';
       await this.saveJob(job);
       
-      await this.cacheResult(job.origin, job.destination, job.mode, result);
+
       
       const duration = Date.now() - pipelineStart;
       console.log(`[RISK JOB COMPLETED] jobId=${jobId} duration=${duration}ms riskScore=${result.riskScore} safetyScore=${result.safetyScore} alertsCount=${result.alertsCount} riskLevel=${result.riskLevel}`);
@@ -260,7 +241,7 @@ class RiskJobService {
     // LEVEL 1: Weather Analysis (instant — uses open-meteo)
     // ═══════════════════════════════════════════════════════════════════
     let weatherReports = [];
-    let weatherImpact = 'LOW';
+    let weatherImpact = 'UNKNOWN';
     
     try {
       console.log(`[RISK JOB PROGRESS] jobId=${jobId} level=1 stage=weather`);
@@ -273,12 +254,14 @@ class RiskJobService {
       
       const hasCriticalWeather = weatherReports.some(w => w.severity === 'CRITICAL');
       const hasCautionWeather = weatherReports.some(w => w.severity === 'CAUTION');
+      if (weatherReports.length) weatherImpact = 'LOW';
       if (hasCriticalWeather) weatherImpact = 'HIGH';
       else if (hasCautionWeather) weatherImpact = 'MEDIUM';
       
       intelligence.waypointReports = weatherReports;
-      intelligence._meta.pipeline.weather = 'completed';
-      job.progress.weather = 'completed';
+      if (!weatherReports.length) weatherImpact = 'UNKNOWN';
+      intelligence._meta.pipeline.weather = weatherReports.length ? 'completed' : 'unavailable';
+      job.progress.weather = intelligence._meta.pipeline.weather;
       
       console.log(`[RISK JOB PROGRESS] jobId=${jobId} level=1 stage=weather status=completed reports=${weatherReports.length} impact=${weatherImpact}`);
     } catch (err) {
@@ -372,7 +355,7 @@ class RiskJobService {
       await this.saveJob(job);
       
       const mlStart = Date.now();
-      geoRiskResult = await geoRiskService.analyzeRoute(origin, destination, mode);
+      geoRiskResult = await geoRiskService.analyzeRoute(origin, destination, mode || "road", 150, 0.2, routeCoords);
       const mlDuration = Date.now() - mlStart;
       
       console.log(`[RISK JOB PROGRESS] jobId=${jobId} level=4 stage=riskScore status=completed duration=${mlDuration}ms`);
@@ -390,23 +373,22 @@ class RiskJobService {
 
     if (!geoRiskResult) {
       // Level 4 FAILED — return Levels 1-3 with honest status
-      intelligence.riskEngineStatus = 'TIMEOUT';
-      intelligence._meta.engineStatus = 'TIMEOUT';
+      intelligence.riskEngineStatus = 'UNAVAILABLE';
+      intelligence.riskScore = intelligence.safetyScore = null;
+      intelligence._meta.engineStatus = 'UNAVAILABLE';
       intelligence._meta.failureReason = geoRiskError ? geoRiskError.message : 'Risk Engine Timed Out';
       intelligence._meta.pipeline.riskScore = 'failed';
       intelligence.summary = 'Risk Engine Response Missing';
       
       const topRisks = intelligence.events.slice(0, 3).map(e => e.headline || e.title).filter(Boolean);
-      while (topRisks.length < 3) {
-        topRisks.push('Standard transit advisory check in place.');
-      }
+
       
       const fallbackReport = this._buildReport({
         origin, destination, currentModeMapped,
         riskScore: null, safetyScore: null,
         weatherImpact, filteredEvents: intelligence.events,
         hasCriticalWeather, hasCautionWeather,
-        geopoliticalImpact: 'UNKNOWN', operationalRecommendation: 'Proceed',
+        geopoliticalImpact: 'UNKNOWN', operationalRecommendation: 'Review manually',
         distance, recommendedModeMapped: currentModeMapped,
         topRisks,
         executiveSummary: 'Risk Analysis Unavailable — Partial intelligence from weather and alert sources.',
@@ -431,7 +413,7 @@ class RiskJobService {
       const ALLOWED_THREATS = ['conflict', 'sanctions', 'maritime', 'shipping', 'piracy', 'weather', 'airspace_restriction', 'port_closure', 'border_disruption'];
       const isThreat = (event) => event && event.label && ALLOWED_THREATS.includes(event.label.toLowerCase().trim());
       const syncedEvents = allEvents.filter(isThreat).map(cleanEvent);
-      const filteredEvents = syncedEvents.map(a => ({ ...a, sourceType: 'LIVE' }));
+      const filteredEvents = syncedEvents.map(a => ({ ...a, sourceType: geoRiskResult.cached ? 'CACHED' : 'REPORTED' }));
       
       // Merge ML events with Level 2 alerts (deduplicated)
       const mergedEvents = [...filteredEvents];
@@ -483,26 +465,34 @@ class RiskJobService {
       intelligence.recommended_mode = geoRiskResult.recommended_mode;
       intelligence.riskLevel = severity;
       intelligence.severity = severity;
-      intelligence.riskEngineStatus = 'COMPLETED';
+      const missing = riskScore == null || safetyScore == null;
+      const geometryMethod = modeResult?.geometry_method || 'independent-unverified';
+      intelligence.provenance = {
+        cached: !!geoRiskResult.cached, geometryMethod, mode: engineMode,
+        model: modeResult?.model_version || 'unknown', events: allEvents,
+        zoneRisk: modeResult?.zone_risk, eventRisk: modeResult?.event_risk,
+        generated: false, degraded: missing || !!modeResult?.degraded || geometryMethod !== 'supplied' || !weatherReports.length
+      };
+      intelligence.riskEngineStatus = missing ? 'UNAVAILABLE' : 'COMPLETED';
       intelligence.alertsCount = Math.max(intelligence.alertsCount, filteredEvents.length);
       intelligence.alerts_count = intelligence.alertsCount;
       intelligence.zoneIntersections = modeResult?.zone_intersections || [];
       intelligence.summary = modeResult?.message || `Corridor risk evaluated as ${severity}.`;
       intelligence.analyzedAt = geoRiskResult.analyzed_at;
       intelligence.analyzed_at = geoRiskResult.analyzed_at;
-      intelligence._meta.engineStatus = 'OK';
-      intelligence._meta.pipeline.riskScore = 'completed';
+      intelligence._meta.engineStatus = intelligence.provenance.degraded ? 'DEGRADED' : 'OK';
+      intelligence._meta.pipeline.riskScore = missing ? 'unavailable' : 'completed';
       
       const recommendedModeMapped = geoRiskResult.recommended_mode === 'sea' ? 'Sea' : geoRiskResult.recommended_mode === 'air' ? 'Air' : 'Road';
       
-      let geopoliticalImpact = 'LOW';
+      let geopoliticalImpact = missing ? 'UNKNOWN' : 'LOW';
       if (riskScore != null) {
         if (riskScore > 60) geopoliticalImpact = 'CRITICAL';
         else if (riskScore > 40) geopoliticalImpact = 'HIGH';
         else if (riskScore > 20) geopoliticalImpact = 'MEDIUM';
       }
       
-      let operationalRecommendation = 'Proceed';
+      let operationalRecommendation = intelligence.provenance.degraded ? 'Review manually' : 'Monitor';
       if (riskScore != null) {
         if (riskScore > 60 || hasCriticalWeather) operationalRecommendation = 'Reroute';
         else if (riskScore > 20 || hasCautionWeather) operationalRecommendation = 'Delay';
@@ -528,6 +518,10 @@ class RiskJobService {
     intelligence._meta.responseDuration = Date.now() - requestStart;
     intelligence._meta.analyzedAt = new Date().toISOString();
     
+    intelligence.signals = require('./RiskScoringEngine').analyzeRisk({
+      reports: weatherReports, events: intelligence.provenance?.events || [], risk: intelligence.riskScore
+    });
+    intelligence.degraded = intelligence.provenance?.degraded ?? true;
     return intelligence;
   }
 
@@ -549,11 +543,11 @@ class RiskJobService {
       routeOverview: `Corridor transit from ${origin} to ${destination} covers approximately ${distance ? (distance / 1000).toFixed(0) : 'N/A'} km.`,
       geopoliticalAssessment: `Active screening indicates ${filteredEvents?.length || 0} localized alerts.`,
       weatherAssessment: `Weather corridor assessment indicates a ${weatherImpact.toLowerCase()} impact.`,
-      operationalImpact: `Delays are expected to be ${weatherImpact === 'HIGH' || geopoliticalImpact === 'HIGH' || geopoliticalImpact === 'CRITICAL' ? 'high' : 'minimal'}.`,
+      operationalImpact: 'Traffic and delay data unavailable.',
       topThreats: topRisks || [],
       recommendedActions: `Operators should ${(operationalRecommendation || 'proceed').toLowerCase()}.`,
       alternativeModeAnalysis: `Recommended mode is ${recommendedModeMapped || currentModeMapped}.`,
-      operatorDecision: operationalRecommendation === 'Reroute' ? 'REROUTE' : operationalRecommendation === 'Delay' ? 'DELAY' : 'PROCEED',
+      operatorDecision: operationalRecommendation.toUpperCase(),
     };
     
     // Duplicate keys for camelCase/snake_case compatibility
@@ -574,9 +568,7 @@ class RiskJobService {
 
   async cleanupOldJobs() {
     const prisma = this._getPrisma();
-    if (!prisma) return;
-    
-    try {
+    if (prisma) try {
       const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000); // 24 hours
       const result = await prisma.riskJob.deleteMany({
         where: { createdAt: { lt: cutoff } },

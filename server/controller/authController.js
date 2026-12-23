@@ -1,3 +1,5 @@
+const { prisma } = require('../utils/dbConnector');
+const { digest } = require('../src/core/auth/sessionToken');
 const AuthManager = require('../src/core/auth/AuthManager');
 const UserService = require('../src/core/services/UserService');
 const OAuthStrategy = require('../src/core/auth/strategies/OAuthStrategy');
@@ -115,7 +117,7 @@ function extractToken(req) {
 class AuthController {
   async googleAuth(req, res) {
     const rootUrl = 'https://accounts.google.com/o/oauth2/v2/auth';
-    const state = Math.random().toString(36).slice(2);
+    const state = require('node:crypto').randomBytes(32).toString('hex');
 
     const options = {
       redirect_uri: oauthConfigs.google.callbackUrl,
@@ -128,13 +130,19 @@ class AuthController {
     };
 
     storeOAuthState(state);
+    res.cookie('oauth_state', state, {
+      httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: OAUTH_STATE_TTL_MS
+    });
     return res.redirect(`${rootUrl}?${new URLSearchParams(options).toString()}`);
   }
 
   async githubAuth(req, res) {
     const rootUrl = 'https://github.com/login/oauth/authorize';
-    const state = Math.random().toString(36).slice(2);
+    const state = require('node:crypto').randomBytes(32).toString('hex');
     storeOAuthState(state);
+    res.cookie('oauth_state', state, {
+      httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: OAUTH_STATE_TTL_MS
+    });
 
     const options = {
       client_id: oauthConfigs.github.clientId,
@@ -154,7 +162,7 @@ class AuthController {
       if (!code) {
         return res.redirect(`${clientUrl}/auth?error=${encodeURIComponent('Missing Google OAuth code')}`);
       }
-      if (!state || !consumeOAuthState(state)) {
+      if (!state || state !== req.cookies?.oauth_state || !consumeOAuthState(state)) {
         return res.redirect(`${clientUrl}/auth?error=${encodeURIComponent('Invalid OAuth state')}`);
       }
       if (!markOAuthCodeProcessing(code)) {
@@ -170,7 +178,7 @@ class AuthController {
         const refreshToken = authManager.generateToken(user, 'refresh');
 
         await userService.createSession(user.id, {
-          token: refreshToken,
+          token: digest(refreshToken),
           expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
           ipAddress: req.ip || null,
           userAgent: req.headers['user-agent'] || null,
@@ -213,7 +221,7 @@ class AuthController {
       if (!code) {
         return res.redirect(`${clientUrl}/auth?error=${encodeURIComponent('Missing GitHub OAuth code')}`);
       }
-      if (!state || !consumeOAuthState(state)) {
+      if (!state || state !== req.cookies?.oauth_state || !consumeOAuthState(state)) {
         return res.redirect(`${clientUrl}/auth?error=${encodeURIComponent('Invalid OAuth state')}`);
       }
       if (!markOAuthCodeProcessing(code)) {
@@ -229,7 +237,7 @@ class AuthController {
         const refreshToken = authManager.generateToken(user, 'refresh');
 
         await userService.createSession(user.id, {
-          token: refreshToken,
+          token: digest(refreshToken),
           expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
           ipAddress: req.ip || null,
           userAgent: req.headers['user-agent'] || null,
@@ -285,14 +293,13 @@ class AuthController {
         return res.status(401).json({ success: false, message: 'Invalid token type' });
       }
 
-      const { prisma } = require('../utils/dbConnector');
-      const session = await prisma.session.findUnique({
-        where: { token: refreshToken }
+      const session = await prisma.session.findFirst({
+        where: { userId: decoded.id, token: { in: [digest(refreshToken), refreshToken] } }
       });
 
       if (!session || session.expiresAt < new Date()) {
         if (session) {
-          await prisma.session.delete({ where: { token: refreshToken } }).catch(() => {});
+          await prisma.session.delete({ where: { id: session.id } }).catch(() => {});
         }
         res.clearCookie('access_token', { ...accessCookieOptions(req), maxAge: undefined });
         res.clearCookie('refresh_token', { ...refreshCookieOptions(req), maxAge: undefined });
@@ -312,14 +319,12 @@ class AuthController {
       const newAccessToken = authManager.generateToken(user, 'access');
       const newRefreshToken = authManager.generateToken(user, 'refresh');
 
-      // Swap database sessions
-      await prisma.session.delete({ where: { token: refreshToken } }).catch(() => {});
-      await userService.createSession(user.id, {
-        token: newRefreshToken,
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-        ipAddress: req.ip || null,
-        userAgent: req.headers['user-agent'] || null,
+      // Compare-and-swap prevents two concurrent refreshes consuming one token.
+      const rotation = await prisma.session.updateMany({
+        where: { id: session.id, userId: user.id, token: session.token, expiresAt: { gt: new Date() } },
+        data: { token: digest(newRefreshToken), expiresAt: new Date(Date.now() + 7 * 86400000) }
       });
+      if (rotation.count !== 1) return res.status(401).json({ success: false, message: 'Session rotated' });
 
       res.cookie('access_token', newAccessToken, accessCookieOptions(req));
       res.cookie('refresh_token', newRefreshToken, refreshCookieOptions(req));
@@ -334,7 +339,7 @@ class AuthController {
     try {
       const refreshToken = req.cookies?.refresh_token;
       if (refreshToken) {
-        await userService.deleteSession(refreshToken);
+        await prisma.session.deleteMany({ where: { token: { in: [digest(refreshToken), refreshToken] } } });
       }
       res.clearCookie('access_token', { ...accessCookieOptions(req), maxAge: undefined });
       res.clearCookie('refresh_token', { ...refreshCookieOptions(req), maxAge: undefined });
@@ -408,7 +413,7 @@ class AuthController {
       });
 
       // Generate verification code (OTP)
-      const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+      const otpCode = require('node:crypto').randomInt(100000, 1000000).toString();
       await userService.createOTP({
         identifier: email,
         code: otpCode,
@@ -524,7 +529,7 @@ class AuthController {
       // Save session
       const rememberDuration = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
       await userService.createSession(user.id, {
-        token: refreshToken,
+        token: digest(refreshToken),
         expiresAt: new Date(Date.now() + rememberDuration),
         ipAddress: req.ip || null,
         userAgent: req.headers['user-agent'] || null,
@@ -598,7 +603,7 @@ class AuthController {
       }
 
       // Generate Password Reset OTP
-      const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
+      const resetCode = require('node:crypto').randomInt(100000, 1000000).toString();
       await userService.createOTP({
         identifier: email,
         code: resetCode,

@@ -9,7 +9,7 @@ class AuthManager {
       throw new Error('SECURITY CRITICAL: JWT_SECRET is not defined in environment variables.');
     }
     this.config = {
-      jwtSecret: secret || 'dev-secret-key',
+      jwtSecret: secret || require("node:crypto").randomBytes(32).toString("hex"),
       bcryptRounds: 10,
       maxLoginAttempts: 5,
       lockTime: 15 * 60 * 1000, // 15 minutes
@@ -53,6 +53,7 @@ class AuthManager {
         {
           id: user.id,
           type: 'refresh',
+          jti: require('node:crypto').randomUUID(),
           iat: Math.floor(Date.now() / 1000)
         },
         this.config.jwtSecret,
@@ -132,7 +133,7 @@ class AuthManager {
     const digits = '0123456789';
     let otp = '';
     for (let i = 0; i < length; i++) {
-      otp += digits[Math.floor(Math.random() * 10)];
+      otp += digits[require('node:crypto').randomInt(10)];
     }
     return otp;
   }

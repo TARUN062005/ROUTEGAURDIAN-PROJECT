@@ -13,46 +13,11 @@ const prisma = new PrismaClient({
 const ConnectDb = async () => {
   try {
     await prisma.$connect();
-    console.log('✅ Database connected successfully');
-    
-    // MongoDB doesn't support $queryRaw like SQL databases
-    // Instead, we can test connection with a simple findFirst
-    await prisma.user.findFirst({
-      take: 1
-    }).catch(() => {
-      // This is expected if there are no users yet
-      console.log('✅ Database connection test passed');
-    });
-    
-    console.log('✅ Database connection test completed');
-    
+    await prisma.$runCommandRaw({ ping: 1 });
     return true;
-  } catch (err) {
-    console.error('❌ Database connection failed:', err.message);
-    console.error('🔍 Debug info:');
-    console.error('  - DATABASE_URL:', process.env.DATABASE_URL ? 'Set' : 'Not set');
-    console.error('  - NODE_ENV:', process.env.NODE_ENV || 'Not set');
-    
-    // Common MongoDB error codes
-    if (err.code === 'P1001') {
-      console.error('  ⚠️  Cannot reach database server');
-    } else if (err.code === 'P1012') {
-      console.error('  ⚠️  Prisma schema validation error');
-    } else if (err.code === 'P1009') {
-      console.error('  ⚠️  Database already exists');
-    } else if (err.code === 'P2021') {
-      console.error('  ⚠️  Table/Collection does not exist');
-    } else if (err.code === 'P1002') {
-      console.error('  ⚠️  Authentication failed');
-    }
-    
-    // Additional MongoDB-specific checks
-    if (process.env.DATABASE_URL && process.env.DATABASE_URL.includes('mongodb://')) {
-      console.error('  💡 MongoDB URL format verified.');
-    }
-    
-    // throw err; // Commented out to prevent startup crash during connectivity issues
-    console.warn('⚠️  Continuing in Degraded Mode without Database connectivity.');
+  } catch {
+    console.error('Database unavailable');
+    return false;
   }
 };
 
