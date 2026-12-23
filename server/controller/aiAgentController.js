@@ -257,7 +257,7 @@ exports.agentChat = async (req, res) => {
 
     const ALLOWED_THREATS = [
       'conflict', 'sanctions', 'maritime', 'shipping', 'piracy', 'weather',
-      'airspace_restriction', 'port_closure', 'border_disruption'
+      'airspace_restriction', 'port_closure', 'border_disruption', 'infrastructure', 'instability', 'airspace'
     ];
     const isThreat = (event) => {
       if (!event || !event.label) return false;
@@ -289,6 +289,10 @@ exports.agentChat = async (req, res) => {
         confirmedDest:   state.confirmedDest   || savedState?.confirmedDest   || null,
         currentStep:     state.currentStep     || savedState?.currentStep     || 'mode'
     };
+
+    const responseText = await require('../services/intelligence/assessment').answer(
+      message, userId, prisma, req.body.jobIds, require('../services/RiskJobService'));
+    if (responseText) return res.json({ success:true, type:'CHAT', message:responseText, state:currentState });
 
     // Reset flow check
     if (message && ['reset', 'clear', 'clear chat', 'start over', 'new shipment', 'restart'].includes(message.toLowerCase().trim())) {

@@ -4,10 +4,14 @@ exports.optimize = async (routes, { origin, destination, vehicle }) => {
   const candidates = routes.filter(r => graph.valid(r.geometry?.coordinates)).slice(0, 3);
   return graph.rank(await Promise.all(candidates.map(async r => {
     try {
-      const response = await geo.analyzeRoute(origin, destination, vehicle, 150, 0.2, r.geometry.coordinates);
+      const { outlook, assess } = require('./intelligence/assessment');
+      const [response, plan] = await Promise.all([
+        geo.analyzeRoute(origin, destination, vehicle, 150, 0.2, r.geometry.coordinates),
+        outlook(r.geometry.coordinates, r.duration, vehicle)
+      ]);
       const m = Object.values(response.modes)[0];
       if (m.geometry_method === 'supplied' && m.events.length && !m.degraded) {
-        return { ...r, exposure: m.risk_score, evidence: m.events, cached: response.cached,
+        return { ...r, ...assess(plan, m.risk_score), evidence: m.events, cached: response.cached,
           model: m.model_version, analyzedAt: response.analyzed_at };
       }
     } catch {

@@ -198,6 +198,8 @@ class RiskJobService {
   async runMultiLevelPipeline(job) {
     const geoRiskService = require('./GeoRiskService');
     const { origin, destination, mode, routeCoords, distance, duration } = job;
+    const { outlook, assess } = require('./intelligence/assessment');
+    const plan = outlook(routeCoords, duration, mode);
     const jobId = job.id;
     
     const requestStart = Date.now();
@@ -410,7 +412,7 @@ class RiskJobService {
         headline = headline.replace(/<[^>]+>/g, '').trim();
         return { ...e, headline, title: headline, image_url };
       };
-      const ALLOWED_THREATS = ['conflict', 'sanctions', 'maritime', 'shipping', 'piracy', 'weather', 'airspace_restriction', 'port_closure', 'border_disruption'];
+      const ALLOWED_THREATS = ['conflict', 'sanctions', 'maritime', 'shipping', 'piracy', 'weather', 'airspace_restriction', 'port_closure', 'border_disruption', 'infrastructure', 'instability', 'airspace'];
       const isThreat = (event) => event && event.label && ALLOWED_THREATS.includes(event.label.toLowerCase().trim());
       const syncedEvents = allEvents.filter(isThreat).map(cleanEvent);
       const filteredEvents = syncedEvents.map(a => ({ ...a, sourceType: geoRiskResult.cached ? 'CACHED' : 'REPORTED' }));
@@ -515,6 +517,10 @@ class RiskJobService {
       intelligence.ai_report = report;
     }
     
+    intelligence.outlook = await plan;
+    intelligence.assessment = assess(intelligence.outlook,
+      intelligence.provenance?.degraded === false && Number.isFinite(intelligence.riskScore)
+        ? intelligence.riskScore / 100 : null);
     intelligence._meta.responseDuration = Date.now() - requestStart;
     intelligence._meta.analyzedAt = new Date().toISOString();
     

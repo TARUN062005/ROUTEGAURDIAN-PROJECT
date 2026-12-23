@@ -459,7 +459,7 @@ const MessageBubble = ({ msg, onPortSelect, onModeSelect, onResolveConfirm, onDa
 };
 
 // ── MAIN PANEL ────────────────────────────────────────────────────────────────
-const RoutyChatPanel = ({ isOpen, onClose, onRouteGenerated, onRouteSaved }) => {
+const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSaved }) => {
   const [messages, setMessages] = useState([WELCOME]);
   const [input, setInput] = useState('');
   const [isThinking, setIsThinking] = useState(false);
@@ -590,7 +590,7 @@ const RoutyChatPanel = ({ isOpen, onClose, onRouteGenerated, onRouteSaved }) => 
 
     try {
       const res = await axios.post(`${BASE_URL}/api/ai/agent/chat`, {
-        message: cmd,
+        message: cmd, jobIds,
         state: stateToSend,
         history: newHistory,
       }, { withCredentials: true, timeout: 30000 });
@@ -693,7 +693,7 @@ const RoutyChatPanel = ({ isOpen, onClose, onRouteGenerated, onRouteSaved }) => 
       setIsThinking(false);
       setTimeout(() => inputRef.current?.focus(), 300);
     }
-  }, [input, isThinking, convState, convHistory, messages, onRouteGenerated, onClose, onRouteSaved, saveStateToServer]);
+  }, [jobIds, input, isThinking, convState, convHistory, messages, onRouteGenerated, onClose, onRouteSaved, saveStateToServer]);
 
   const handlePortSelect = useCallback((portName, field) => {
     const stateOverride = field === 'origin' ? { origin: portName } : { destination: portName };

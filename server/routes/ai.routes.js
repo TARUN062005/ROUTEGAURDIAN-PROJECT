@@ -7,6 +7,12 @@ const { verifyToken } = require('../middleware/authmiddleware');
 router.post('/warmup', aiRouteController.warmup);
 
 router.use(verifyToken);
+router.get('/intelligence/health', (req,res) => res.json(require('../services/intelligence/providers').health));
+router.get('/intelligence/vessel/:mmsi', async (req,res,next) => {
+  if (!/^[1-9]\d{8}$/.test(req.params.mmsi)) return res.status(400).json({error:'Invalid MMSI'});
+  try { res.set('Cache-Control','no-store').json(await require('../services/intelligence/maritime').vessel(req.params.mmsi)); }
+  catch (error) { next(error); }
+});
 router.post('/route/optimize', aiRouteController.optimizeRoute);
 router.post('/intent', aiAgentController.processAIIntent);
 router.post('/agent/chat', aiAgentController.agentChat);

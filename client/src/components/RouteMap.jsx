@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { MapContainer, TileLayer, Marker, Polyline, Circle, Popup, useMap, ZoomControl, Tooltip } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Polyline, Circle, Popup, useMap, CircleMarker, ZoomControl, Tooltip } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import axios from 'axios';
@@ -498,7 +498,7 @@ export const RouteMap = ({
   vehicleMode = 'truck',
   freightMode = 'ship',
   onRouteData,
-  activeRouteIndex = 0, onSetActiveRoute,
+  track, activeRouteIndex = 0, onSetActiveRoute,
   isNavigating = false, simSpeed = 2,
   simResetToken = 0,
   aiRecommendation = null,
@@ -658,7 +658,7 @@ export const RouteMap = ({
                        if (statusRes.data.status === 'completed') {
                          isDone = true;
                          success = true;
-                         finalIntel = statusRes.data.result;
+                         finalIntel = {...statusRes.data.result,jobId:jId};
                          break;
                        } else if (statusRes.data.status === 'failed') {
                          throw new Error(statusRes.data.error || 'Async risk job failed');
@@ -1329,6 +1329,14 @@ export const RouteMap = ({
         <MapFitBounds allRoutes={allRoutes} />
         <MapReset resetSignal={resetSignal} />
         <ZoomControl position="bottomright" />
+        {activeIntel?.outlook?.weather?.rows.map(r=><CircleMarker key={r.offset} center={[r.lat,r.lon]} radius={6}
+          color={r.warnings.length?'#fb923c':r.covered?'#38bdf8':'#94a3b8'}>
+          <Popup>{r.eta} · {r.warnings.join(', ') || (r.covered?'Below thresholds':'Incomplete forecast')}</Popup>
+        </CircleMarker>)}
+        {activeIntel?.outlook?.marine?.ports.map(p=><CircleMarker key={p.id} center={[p.lat,p.lon]} color="#c084fc">
+          <Popup>{p.name} · {p.distanceKm} km from destination</Popup></CircleMarker>)}
+        {track && <><Polyline positions={track.track.map(p=>[p.lat,p.lon])} color="#facc15"/>
+          <Marker position={[track.last.lat,track.last.lon]}><Popup>Historical AIS · {track.last.time}</Popup></Marker></>}
         <LocateMeButton />
         <TileLayer url={tileUrls[mapType]} attribution='&copy; CARTO' maxZoom={20} />
         {showSeamarks && (

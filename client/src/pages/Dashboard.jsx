@@ -1,3 +1,4 @@
+import Outlook from '../components/Outlook';
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import axios from 'axios';
 import { ShipmentCreationFlow } from '../components/ShipmentCreationFlow';
@@ -348,6 +349,7 @@ const Dashboard = () => {
 
   const savedShipmentKeyRef = useRef('');
 
+  const [track,setTrack] = useState(null);
   const activeRoute    = allRoutes[activeRouteIndex] || allRoutes[0];
   const intel          = activeRoute?.intelligence;
   const currentReport  = intel?.aiReport || parsedOriginalReport;
@@ -945,6 +947,7 @@ const Dashboard = () => {
                     })}
                   </div>
 
+                  <Outlook intel={activeRoute?.intelligence} setTrack={setTrack} />
                   {/* Simulation controls */}
                   <div className="mt-2.5">
                     <div className="flex flex-col gap-2 p-3.5 rounded-2xl bg-[#0F172A]/90 border border-slate-800/80 shadow-[0_4px_20px_rgba(0,0,0,0.5)] backdrop-blur-md">
@@ -1665,7 +1668,7 @@ const Dashboard = () => {
 
       {/* ══ MAP + ROUTY PANEL ══ */}
       <div className="flex-1 h-full relative">
-        <RouteMap
+        <RouteMap track={track}
           selectedSource={selectedSource}
           selectedDestination={selectedDest}
           setSelectedSource={setSelectedSource}
@@ -1688,7 +1691,7 @@ const Dashboard = () => {
         />
 
         {/* Routy chat panel — slides over the map */}
-        <RoutyChatPanel
+        <RoutyChatPanel jobIds={[activeRoute?.intelligence?.jobId, ...allRoutes.filter(r=>r!==activeRoute).map(r=>r.intelligence?.jobId)]}
           isOpen={showRouty}
           onClose={() => setShowRouty(false)}
           onRouteGenerated={handleRoutyRoute}

@@ -134,7 +134,7 @@ const ALLOWED_THREATS = [
   'weather',
   'airspace_restriction',
   'port_closure',
-  'border_disruption'
+  'border_disruption', 'infrastructure', 'instability', 'airspace'
 ];
 
 const isThreat = (event) => {
