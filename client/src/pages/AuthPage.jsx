@@ -11,7 +11,7 @@ const AuthPage = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [submitting, setSubmitting] = useState(null); // 'google' | 'github' | null
-  const [errorMessage, setErrorMessage] = useState(null);
+  const [errorMessage, setErrorMessage] = useState(() => searchParams.get('error'));
 
   useEffect(() => {
     if (!loading && user) {
@@ -22,9 +22,7 @@ const AuthPage = () => {
   useEffect(() => {
     const err = searchParams.get('error');
     if (err) {
-      const decoded = decodeURIComponent(err);
-      setErrorMessage(decoded);
-      toast.error(decoded);
+      toast.error(err);
     }
   }, [searchParams]);
 
@@ -33,7 +31,7 @@ const AuthPage = () => {
     setErrorMessage(null);
     try {
       authService.startOAuth(provider);
-    } catch (err) {
+    } catch {
       setErrorMessage(`Failed to initiate secure ${provider} handshake.`);
       toast.error(`Failed to initiate ${provider} authentication`);
       setSubmitting(null);

@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../lib/auth/hooks/useAuth";
 import axios from "axios";
-import toast from "react-hot-toast";
+
 import {
   LayoutDashboard, Map, AlertTriangle, Package,
   Settings, LogOut, Bell, User, Loader2,
@@ -27,13 +27,10 @@ const DashboardLayout = () => {
   const navigate  = useNavigate();
 
   const [collapsed, setCollapsed]                   = useState(false);
-  const [isProfileOpen, setIsProfileOpen]           = useState(false);
-  const [avatarError, setAvatarError]               = useState(false);
-
-  // Reset avatar image error when the user profileImage changes
-  useEffect(() => {
-    setAvatarError(false);
-  }, [user?.profileImage]);
+  const [openPath, setOpenPath] = useState(null);
+  const isProfileOpen = openPath === location.pathname;
+  const [failedImage, setFailedImage] = useState(null);
+  const avatarError = failedImage === user?.profileImage;
 
   const profileRef = useRef(null);
 
@@ -42,15 +39,13 @@ const DashboardLayout = () => {
   // Click outside profile dropdown
   useEffect(() => {
     const handler = (e) => {
-      if (profileRef.current && !profileRef.current.contains(e.target)) setIsProfileOpen(false);
+      if (profileRef.current && !profileRef.current.contains(e.target)) setOpenPath(null);
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
-  useEffect(() => {
-    setIsProfileOpen(false);
-  }, [location.pathname]);
+
 
   // Warmup is managed entirely server-side during session init / logins to prevent 403s & cold-starts
 
@@ -292,7 +287,7 @@ const DashboardLayout = () => {
             {/* Profile */}
             <div className="relative animate-fade-in" ref={profileRef}>
               <button
-                onClick={() => setIsProfileOpen(v => !v)}
+                onClick={() => setOpenPath(isProfileOpen ? null : location.pathname)}
                 className="flex items-center gap-2.5 pl-2 pr-3.5 py-1.5 rounded-2xl border border-slate-800/80 bg-slate-950/45 hover:bg-[#101826]/70 hover:border-slate-700/60 shadow-md transition-all cursor-pointer active:scale-95 group relative"
               >
                 <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-black overflow-hidden shadow-inner border border-slate-800 bg-cyan-500 text-slate-950 group-hover:border-cyan-400 transition-colors relative">
@@ -301,7 +296,7 @@ const DashboardLayout = () => {
                       src={user.profileImage} 
                       alt="profile" 
                       className="w-full h-full object-cover" 
-                      onError={() => setAvatarError(true)}
+                      onError={() => setFailedImage(user.profileImage)}
                     />
                   ) : (
                     user?.name?.charAt(0)?.toUpperCase() || "U"
@@ -336,7 +331,7 @@ const DashboardLayout = () => {
                             src={user.profileImage} 
                             alt="profile" 
                             className="w-full h-full object-cover" 
-                            onError={() => setAvatarError(true)}
+                            onError={() => setFailedImage(user.profileImage)}
                           />
                         ) : (
                           <span className="text-xl font-black text-cyan-400">
@@ -357,7 +352,7 @@ const DashboardLayout = () => {
                         { to: "/profile",  icon: User,     label: "My Profile" },
                         { to: "/settings", icon: Settings, label: "Settings"   },
                       ].map(({ to, icon: Icon, label }) => (
-                        <Link key={to} to={to} onClick={() => setIsProfileOpen(false)}
+                        <Link key={to} to={to} onClick={() => setOpenPath(null)}
                           className="flex items-center gap-3 px-5 py-3 text-xs font-bold uppercase tracking-wider text-slate-400 transition-all hover:text-[#00C2FF] hover:bg-white/5 group/item"
                         >
                           <Icon size={14} className="text-slate-500 group-hover/item:text-[#00C2FF] group-hover/item:translate-x-0.5 transition-all" /> 

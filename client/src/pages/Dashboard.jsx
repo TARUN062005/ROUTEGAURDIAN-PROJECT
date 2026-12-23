@@ -1,9 +1,9 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import axios from 'axios';
-import { useAuth } from '../lib/auth/hooks/useAuth';
 import { ShipmentCreationFlow } from '../components/ShipmentCreationFlow';
 import { RouteMap } from '../components/RouteMap';
-import RoutyChatPanel, { loadRouteHistory, saveRouteToHistory } from '../components/RoutyChatPanel';
+import { loadRouteHistory } from '../lib/routeHistory';
+import RoutyChatPanel from '../components/RoutyChatPanel';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Anchor, Plane, Truck,
@@ -16,15 +16,7 @@ import toast from 'react-hot-toast';
 import { getFallbackImage } from '../lib/imageUtils';
 import AlertBadge from '../components/AlertBadge';
 
-const getFavicon = (url) => {
-  try {
-    if (!url) return null;
-    const domain = new URL(url).hostname;
-    return `https://www.google.com/s2/favicons?sz=64&domain=${domain}`;
-  } catch (e) {
-    return null;
-  }
-};
+
 
 
 const FREIGHT_MODES = [
@@ -59,7 +51,7 @@ const SEV_STYLES = {
 // Fallback image provider imported from imageUtils
 
 // Robust score decimal percentage scaling formatter
-export const formatScore = (val) => {
+const formatScore = (val) => {
   if (val == null) return null;
   const num = parseFloat(val);
   if (Number.isNaN(num)) return null;
@@ -69,7 +61,7 @@ export const formatScore = (val) => {
   return Math.round(num);
 };
 
-export const getRiskLevel = (score) => {
+const getRiskLevel = (score) => {
   if (score == null) return 'UNKNOWN';
   const val = formatScore(score);
   if (val == null) return 'UNKNOWN';
@@ -288,7 +280,6 @@ const SystemStatusWidget = ({ isDegraded }) => {
 
 // ── DASHBOARD ─────────────────────────────────────────────────────────────────
 const Dashboard = () => {
-  const { user } = useAuth();
 
   const [selectedSource, setSelectedSource]     = useState(null);
   const [selectedDest, setSelectedDest]         = useState(null);
@@ -298,7 +289,6 @@ const Dashboard = () => {
   const [isNavigating, setIsNavigating]         = useState(false);
   const [simSpeed, setSimSpeed]                 = useState(2);
   const [simResetToken, setSimResetToken]       = useState(0);
-  const [showIntel, setShowIntel]               = useState(true);
   const [showRouty, setShowRouty]               = useState(false);
   const [savedRoutes, setSavedRoutes]           = useState([]);
   const [showMyRoutes, setShowMyRoutes]         = useState(true);
@@ -306,7 +296,6 @@ const Dashboard = () => {
   const [aiRecLoading, setAiRecLoading]         = useState(false);
   const [modeResetToken, setModeResetToken]     = useState(0);
   const [replayingShipment, setReplayingShipment] = useState(null);
-  const [latestIncidents, setLatestIncidents]   = useState([]);
   const [centerMapTo, setCenterMapTo]           = useState(null);
   const [originalAnalysis, setOriginalAnalysis] = useState(null);
   const [isMissionControlOpen, setIsMissionControlOpen] = useState(false);
@@ -334,7 +323,7 @@ const Dashboard = () => {
         } else {
           setModalContent(alert.title);
         }
-      } catch (err) {
+      } catch {
         setModalContent(alert.title);
       } finally {
         setModalContentLoading(false);
@@ -465,19 +454,7 @@ const Dashboard = () => {
       }
     };
 
-    const fetchLatestIncidents = async () => {
-      try {
-        const res = await axios.get('/api/ai/alerts');
-        if (res.data?.success) {
-          setLatestIncidents(res.data.alerts || []);
-        }
-      } catch (err) {
-        console.warn('Failed to load global alerts for gallery:', err.message);
-      }
-    };
-
     fetchSavedShipments();
-    fetchLatestIncidents();
 
     // Check for replayed shipment from sessionStorage
     const pendingStr = sessionStorage.getItem('pendingRoute');
@@ -727,13 +704,13 @@ const Dashboard = () => {
           })),
         });
         if (res.data?.success) setAiRec(res.data.recommendation);
-      } catch (_) {
+      } catch {
         // silently fail
       } finally {
         setAiRecLoading(false);
       }
     }
-  }, [selectedSource, selectedDest, freightMode]);
+  }, []);
 
   const handleClearRoute = useCallback(() => {
     setSelectedSource(null);
@@ -847,16 +824,6 @@ const Dashboard = () => {
     localStorage.removeItem('routeguardian_routes');
     setSavedRoutes([]);
   }, []);
-
-  const hasCritical    = intel?.waypointReports?.some(w => w.severity === 'CRITICAL');
-  const globalSeverity = hasCritical ? 'CRITICAL'
-    : intel?.waypointReports?.some(w => w.severity === 'CAUTION') ? 'CAUTION' : 'STABLE';
-
-  const sevBadgeStyle = globalSeverity === 'CRITICAL'
-    ? { bg: 'rgba(255,92,122,0.16)', color: 'var(--danger)' }
-    : globalSeverity === 'CAUTION'
-    ? { bg: 'rgba(255,181,71,0.18)', color: 'var(--warning)' }
-    : { bg: 'rgba(0,255,174,0.16)', color: 'var(--success)' };
 
   return (
     <div className="flex h-full overflow-hidden relative" style={{ background: SURFACE }}>
@@ -1116,7 +1083,7 @@ const Dashboard = () => {
                                 background: (SEV_STYLES[intel.severity?.toUpperCase()] || SEV_STYLES.LOW).badge,
                                 color: (SEV_STYLES[intel.severity?.toUpperCase()] || SEV_STYLES.LOW).badgeText
                               }}>
-                                {intel.severity || 'LOW'}
+                                {intel.severity || 'UNKNOWN'}
                               </span>
                             </div>
                             <div className="text-right">
@@ -1452,7 +1419,7 @@ const Dashboard = () => {
                           <div className="text-[10px] space-y-2 leading-relaxed">
                             <div>
                               <span className="text-slate-500 font-bold block uppercase text-[8px]">Best Option</span>
-                              <span className="text-white font-extrabold">{aiRec.label}</span>
+                              <span className="text-white font-extrabold">{aiRec.source || 'ESTIMATED'} · {aiRec.label}</span>
                             </div>
                             <div>
                               <span className="text-slate-500 font-bold block uppercase text-[8px]">Comparison Reasoning</span>
@@ -1481,7 +1448,6 @@ const Dashboard = () => {
                       {intel.events.map((news, i) => {
                         const severity = news.intensity >= 0.5 ? 'CRITICAL' : news.intensity >= 0.25 ? 'HIGH' : 'MODERATE';
                         const style = SEV_STYLES[severity] || SEV_STYLES.MODERATE;
-                        const fav = getFavicon(news.source_url || news.link);
                         return (
                           <div key={i} className="p-3.5 rounded-xl border flex flex-col gap-2 transition-all hover:border-slate-700 cursor-pointer animate-fade-in"
                             style={{ background: 'rgba(15,23,42,0.9)', borderColor: SURFACE_BORDER }}
@@ -1665,7 +1631,7 @@ const Dashboard = () => {
 
                 {/* Route inputs */}
                 <div className="px-4 py-3 flex-shrink-0" style={{ borderBottom: `1px solid ${SURFACE_BORDER}` }}>
-                  <ShipmentCreationFlow
+                  <ShipmentCreationFlow key={freightMode}
                     freightMode={freightMode}
                     onLocationSelect={(src, dest) => {
                       setOriginalAnalysis(null);
@@ -1860,7 +1826,7 @@ const Dashboard = () => {
                         try {
                           const hostname = new URL(activeNewsModal.source_url).hostname;
                           window.open(`https://${hostname}`, '_blank', 'noreferrer');
-                        } catch (e) {
+                        } catch {
                           window.open(activeNewsModal.source_url, '_blank', 'noreferrer');
                         }
                       }}

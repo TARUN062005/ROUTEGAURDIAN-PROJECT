@@ -22,7 +22,25 @@ export default defineConfig([
         sourceType: 'module',
       },
     },
+    plugins: {
+      jsx: {
+        rules: {
+          'mark-references': {
+            create({ sourceCode }) {
+              return { JSXOpeningElement(node) {
+                let name = node.name;
+                while (name.type === 'JSXMemberExpression') name = name.object;
+                if (name !== node.name || /^[A-Z]/.test(name.name)) {
+                  sourceCode.markVariableAsUsed(name.name, node);
+                }
+              } };
+            },
+          },
+        },
+      },
+    },
     rules: {
+      'jsx/mark-references': 'error',
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
     },
   },

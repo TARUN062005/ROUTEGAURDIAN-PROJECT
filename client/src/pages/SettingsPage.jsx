@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../lib/auth/hooks/useAuth';
-import { useNavigate } from 'react-router-dom';
+
 import axios from 'axios';
 import {
   User, Shield, Trash2, AlertCircle, Save, Sun, Moon, Monitor,
@@ -21,7 +21,7 @@ const SECTIONS = [
 
 const SettingsPage = () => {
   const { user, setUser, logout } = useAuth();
-  const navigate = useNavigate();
+
 
   // Tab State
   const [activeSection, setActiveSection] = useState('appearance');
@@ -211,7 +211,7 @@ const SettingsPage = () => {
       } else {
         toast.error(res.data?.message || 'Failed to logout all sessions.');
       }
-    } catch (err) {
+    } catch {
       toast.error('Failed to logout all sessions.');
     }
   };

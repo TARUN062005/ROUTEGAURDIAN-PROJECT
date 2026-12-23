@@ -1,3 +1,4 @@
+import { saveRouteToHistory } from '../lib/routeHistory';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
@@ -47,7 +48,7 @@ const isValidLocationLocal = (q) => {
     'transport', 'cargo', 'rail', 'train', 'ground', 'land', 'truck',
     'express', 'standard', 'economy', 'port', 'airport', 'way', 'route'
   ]);
-  const words = clean.replace(/[\(\)\[\]\+\*,-\.\/]/g, ' ').split(/\s+/).filter(Boolean);
+  const words = clean.replace(/[()[\]+*,./-]/g, ' ').split(/\s+/).filter(Boolean);
   if (words.length === 0) return false;
   if (words.length === 1 && INVALID.has(words[0])) return false;
   return !words.every(word => INVALID.has(word));
@@ -100,46 +101,10 @@ const localExtractFromTranscript = (text) => {
 };
 
 // ── Route History (localStorage) ──────────────────────────────────────────────
-export const saveRouteToHistory = (route) => {
-  try {
-    const existing = JSON.parse(localStorage.getItem('routeguardian_routes') || '[]');
-    const entry = {
-      id: Date.now(),
-      origin: route.state?.origin || route.source?.display_name?.split(',')[0] || 'Unknown',
-      destination: route.state?.destination || route.destination?.display_name?.split(',')[0] || 'Unknown',
-      mode: route.state?.mode || 'sea',
-      date: route.state?.date || null,
-      cargo: route.state?.cargo || null,
-      riskScore: route.riskScore || null,
-      severity: route.severity || null,
-      timestamp: Date.now(),
-      source: route.source,
-      dest: route.destination,
-    };
-    const updated = [entry, ...existing].slice(0, 20);
-    localStorage.setItem('routeguardian_routes', JSON.stringify(updated));
-    return entry;
-  } catch { return null; }
-};
 
-export const loadRouteHistory = () => {
-  try { return JSON.parse(localStorage.getItem('routeguardian_routes') || '[]'); } catch { return []; }
-};
-
-export const clearRouteHistory = () => {
-  try { localStorage.removeItem('routeguardian_routes'); } catch {}
-};
 
 // ── Port / Airport dual-picker shown after Routy RESOLVE response ─────────────
-const ResolveCard = ({ mode, originName, destName, originOptions, destOptions, onConfirm }) => {
-  const [pickedOrigin, setPickedOrigin] = useState(null);
-  const [pickedDest,   setPickedDest]   = useState(null);
-  const isAir    = mode === 'air';
-  const accent   = '#00C2FF';
-  const bgAccent = isAir ? 'rgba(139,92,246,0.12)' : 'rgba(59,130,246,0.12)';
-  const ready    = pickedOrigin && pickedDest;
-
-  const OptionList = ({ options, picked, onPick, label }) => (
+  const OptionList = ({ isAir, accent, bgAccent, options, picked, onPick, label }) => (
     <div className="mb-3">
       <p className="text-[9px] font-black uppercase tracking-wider mb-1.5" style={{ color: '#6B7280' }}>
         {label}
@@ -179,6 +144,16 @@ const ResolveCard = ({ mode, originName, destName, originOptions, destOptions, o
     </div>
   );
 
+const ResolveCard = ({ mode, originName, destName, originOptions, destOptions, onConfirm }) => {
+  const [pickedOrigin, setPickedOrigin] = useState(null);
+  const [pickedDest,   setPickedDest]   = useState(null);
+  const isAir    = mode === 'air';
+  const accent   = '#00C2FF';
+  const bgAccent = isAir ? 'rgba(139,92,246,0.12)' : 'rgba(59,130,246,0.12)';
+  const ready    = pickedOrigin && pickedDest;
+
+
+
   return (
     <div className="p-3.5 rounded-2xl rounded-tl-none animate-fade-in" style={{ background: 'rgba(15,23,42,0.95)', border: '1px solid rgba(148,163,184,0.12)', maxWidth: '95%' }}>
       <div className="flex items-center gap-1.5 mb-3">
@@ -187,8 +162,8 @@ const ResolveCard = ({ mode, originName, destName, originOptions, destOptions, o
           Confirm {isAir ? 'Airports' : 'Seaports'}
         </p>
       </div>
-      <OptionList options={originOptions} picked={pickedOrigin} onPick={setPickedOrigin} label={`From: ${originName}`} />
-      <OptionList options={destOptions}   picked={pickedDest}   onPick={setPickedDest}   label={`To: ${destName}`}     />
+      <OptionList isAir={isAir} accent={accent} bgAccent={bgAccent} options={originOptions} picked={pickedOrigin} onPick={setPickedOrigin} label={`From: ${originName}`} />
+      <OptionList isAir={isAir} accent={accent} bgAccent={bgAccent} options={destOptions}   picked={pickedDest}   onPick={setPickedDest}   label={`To: ${destName}`}     />
       <button
         disabled={!ready}
         onClick={() => ready && onConfirm(pickedOrigin, pickedDest)}
@@ -339,7 +314,7 @@ const StateProgress = ({ state }) => {
         />
       </div>
       <div className="flex gap-2 mt-2 flex-wrap">
-        {Object.entries(FIELD_ICONS).map(([key, { Icon, label, color }]) => {
+        {Object.entries(FIELD_ICONS).map(([key, { label }]) => {
           const val = state[key];
           const isRequired = REQUIRED_FIELDS.includes(key);
           return (
@@ -484,7 +459,7 @@ const MessageBubble = ({ msg, onPortSelect, onModeSelect, onResolveConfirm, onDa
 };
 
 // ── MAIN PANEL ────────────────────────────────────────────────────────────────
-const RoutyChatPanel = ({ isOpen, onClose, onRouteGenerated, freightMode = 'ship', onRouteSaved }) => {
+const RoutyChatPanel = ({ isOpen, onClose, onRouteGenerated, onRouteSaved }) => {
   const [messages, setMessages] = useState([WELCOME]);
   const [input, setInput] = useState('');
   const [isThinking, setIsThinking] = useState(false);

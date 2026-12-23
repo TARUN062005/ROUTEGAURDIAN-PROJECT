@@ -94,13 +94,13 @@ export const RiskIntelPanel = ({
   activeRouteIndex = 0,
   onSwitchRoute,
   selectedRoutes = [],
-  freightMode = 'ship',
+
   aiRecommendation = null,
 }) => {
   const [tab, setTab] = useState('zones');
 
   const intel      = intelligence || {};
-  const riskScore  = intel.riskScore   ?? 0;
+  const riskScore  = intel.riskScore ?? null;
   const severity   = intel.severity    ?? 'STABLE';
   const riskZones  = intel.riskZones   ?? [];
   const newsFeed   = intel.newsFeed || intel.events || [];
@@ -305,7 +305,9 @@ export const RiskIntelPanel = ({
           {/* Risk gauge + summary */}
           <div className="px-4 py-4 flex-shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
             <div className="flex items-center gap-4">
-              <RiskGauge score={riskScore} severity={severity} />
+              {riskScore == null ? <strong>Risk unavailable</strong> : <RiskGauge score={riskScore} severity={severity} />}
+              <small>{intel.provenance?.cached ? 'CACHED · ' : ''}{intel.degraded ? 'Limited evidence · ' : ''}
+                {intel.provenance?.geometryMethod === 'supplied' ? 'Displayed geometry' : 'Estimated or independent corridor'} · Traffic unavailable</small>
               <div className="flex-1 min-w-0">
                 <p className="text-[9px] font-black uppercase tracking-widest mb-1" style={{ color: 'var(--text-muted)' }}>
                   Threat Assessment

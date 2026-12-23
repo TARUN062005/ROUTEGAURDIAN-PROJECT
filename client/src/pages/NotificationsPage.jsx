@@ -22,7 +22,7 @@ const getDomain = (urlStr) => {
   if (!urlStr) return "";
   try {
     return new URL(urlStr).hostname;
-  } catch (e) {
+  } catch {
     return "";
   }
 };
@@ -92,7 +92,7 @@ const NotificationsPage = () => {
       } else {
         setModalContent(alert.title);
       }
-    } catch (err) {
+    } catch {
       setModalContent(alert.title);
     } finally {
       setModalContentLoading(false);
@@ -652,7 +652,7 @@ const NotificationsPage = () => {
                         try {
                           const hostname = new URL(openAlert.source_url).hostname;
                           window.open(`https://${hostname}`, '_blank', 'noreferrer');
-                        } catch (e) {
+                        } catch {
                           window.open(openAlert.source_url, '_blank', 'noreferrer');
                         }
                       }}

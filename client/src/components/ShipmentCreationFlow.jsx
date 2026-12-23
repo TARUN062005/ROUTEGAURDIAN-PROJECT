@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useEffectEvent, useRef } from 'react';
 import { MapPin, Loader2, X, ArrowUpDown, Anchor, Plane, AlertTriangle, CheckCircle2, ChevronRight } from 'lucide-react';
 import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -13,13 +13,7 @@ const LABELS = {
 };
 
 // ── helpers ───────────────────────────────────────────────────────────────────
-const modeIcon = (mode) => {
-  if (mode === 'ship') return <Anchor size={10} />;
-  if (mode === 'air')  return <Plane  size={10} />;
-  return <MapPin size={10} />;
-};
-
-const modeColor = (mode) => {
+const modeColor = () => {
   const base = {
     accent: 'var(--accent)',
     glow: 'rgba(0,194,255,0.12)',
@@ -195,7 +189,6 @@ const OptionPicker = ({ mode, locationName, options, resolving, onPick, onDismis
 
 // ── Confirmed chip ────────────────────────────────────────────────────────────
 const ConfirmedChip = ({ mode, displayName, originalName, onClear }) => {
-  const colors = modeColor(mode);
   const isAir  = mode === 'air';
   return (
     <motion.div
@@ -238,8 +231,9 @@ export const ShipmentCreationFlow = ({
   // slotState[slot] = null | { status: 'resolving'|'picking'|'confirmed', options:[], originalName:'', chosen: locObj }
   const mkSlot = () => ({ query: '', results: [], searching: false, selected: null, slotState: null, error: null });
 
-  const [src, setSrc] = useState(mkSlot());
-  const [dst, setDst] = useState(mkSlot());
+  const slotFor = place => ({ ...mkSlot(), selected: place, query: place?.display_name?.split(',')[0] || '' });
+  const [src, setSrc] = useState(() => slotFor(initialSource));
+  const [dst, setDst] = useState(() => slotFor(initialDest));
   const [activeDropdown, setActiveDropdown] = useState(null);
 
   const setSlot = (which, patch) => {
@@ -249,15 +243,12 @@ export const ShipmentCreationFlow = ({
   const getSlot = (which) => (which === 'source' ? src : dst);
 
   // ── Sync from parent ──────────────────────────────────────────────────────
-  useEffect(() => {
-    if (initialSource) setSrc(p => ({ ...p, selected: initialSource, query: initialSource.display_name?.split(',')[0] || '', slotState: null }));
-    else               setSrc(mkSlot());
-  }, [initialSource]);
-
-  useEffect(() => {
-    if (initialDest) setDst(p => ({ ...p, selected: initialDest, query: initialDest.display_name?.split(',')[0] || '', slotState: null }));
-    else             setDst(mkSlot());
-  }, [initialDest]);
+  const [previous, setPrevious] = useState({ initialSource, initialDest });
+  if (previous.initialSource !== initialSource || previous.initialDest !== initialDest) {
+    setPrevious({ initialSource, initialDest });
+    if (previous.initialSource !== initialSource) setSrc(slotFor(initialSource));
+    if (previous.initialDest !== initialDest) setDst(slotFor(initialDest));
+  }
 
   useEffect(() => {
     const h = () => setActiveDropdown(null);
@@ -267,17 +258,14 @@ export const ShipmentCreationFlow = ({
 
   useEffect(() => {
     searchCache.clear();
-    setSrc(mkSlot());
-    setDst(mkSlot());
-    setActiveDropdown(null);
-    onClearRoute?.();
-  }, [freightMode, onClearRoute]);
+  }, [freightMode]);
 
   // Clean up abort controllers on unmount
   useEffect(() => {
+    const controllers = abortControllers.current;
     return () => {
-      if (abortControllers.current.source) abortControllers.current.source.abort();
-      if (abortControllers.current.dest) abortControllers.current.dest.abort();
+      controllers.source?.abort();
+      controllers.dest?.abort();
     };
   }, []);
 
@@ -381,21 +369,18 @@ export const ShipmentCreationFlow = ({
     }
   };
 
+  const lookup = useEffectEvent(fetchLocations);
   useEffect(() => {
-    const slot = src;
-    if (activeDropdown !== 'source' || slot.selected || slot.slotState?.status === 'picking') return;
-    // 200ms debounce
-    const t = setTimeout(() => fetchLocations(slot.query, 'source'), 200);
+    if (activeDropdown !== 'source' || src.selected || src.slotState?.status === 'picking') return;
+    const t = setTimeout(() => lookup(src.query, 'source'), 200);
     return () => clearTimeout(t);
-  }, [src.query, activeDropdown, src.selected, src.slotState]);
+  }, [src.query, activeDropdown, src.selected, src.slotState, freightMode]);
 
   useEffect(() => {
-    const slot = dst;
-    if (activeDropdown !== 'dest' || slot.selected || slot.slotState?.status === 'picking') return;
-    // 200ms debounce
-    const t = setTimeout(() => fetchLocations(slot.query, 'dest'), 200);
+    if (activeDropdown !== 'dest' || dst.selected || dst.slotState?.status === 'picking') return;
+    const t = setTimeout(() => lookup(dst.query, 'dest'), 200);
     return () => clearTimeout(t);
-  }, [dst.query, activeDropdown, dst.selected, dst.slotState]);
+  }, [dst.query, activeDropdown, dst.selected, dst.slotState, freightMode]);
 
   // ── Resolution (port / airport) ───────────────────────────────────────────
   const resolveLocation = async (loc, which) => {

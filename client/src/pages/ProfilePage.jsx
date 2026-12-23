@@ -87,6 +87,7 @@ const ProfilePage = () => {
     }).length || shipmentsCount;
   }, [activities, shipmentsCount]);
 
+  if (error) return <p role="alert">{error}</p>;
   if (loading) {
     return (
       <div className="h-[60vh] flex flex-col items-center justify-center space-y-6">

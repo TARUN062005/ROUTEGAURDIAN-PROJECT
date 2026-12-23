@@ -1,18 +1,18 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster, toast } from 'react-hot-toast';
 import axios from 'axios';
 
 // Pages
-import LandingPage from './pages/LandingPage';
-import AuthPage from './pages/AuthPage';
-import Dashboard from './pages/Dashboard';
-import ShipmentsPage from './pages/ShipmentsPage';
-import ProfilePage from './pages/ProfilePage';
-import SettingsPage from './pages/SettingsPage';
-import RateLimitPage from './pages/RateLimitPage';
-import NotFound from './pages/NotFound';
-import NotificationsPage from './pages/NotificationsPage';
+const LandingPage = lazy(() => import('./pages/LandingPage'));
+const AuthPage = lazy(() => import('./pages/AuthPage'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const ShipmentsPage = lazy(() => import('./pages/ShipmentsPage'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const RateLimitPage = lazy(() => import('./pages/RateLimitPage'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 
 // Layouts & Guards
 import DashboardLayout from './components/layout/DashboardLayout';
@@ -65,7 +65,7 @@ function App() {
         }}
       />
 
-      <Routes>
+      <Suspense fallback={<div role="status">Loading…</div>}><Routes>
         {/* Public */}
         <Route path="/" element={<LandingPage />} />
         <Route path="/auth" element={<AuthPage />} />
@@ -83,7 +83,7 @@ function App() {
         </Route>
 
         <Route path="*" element={<NotFound />} />
-      </Routes>
+      </Routes></Suspense>
     </>
   );
 }

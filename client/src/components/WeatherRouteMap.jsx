@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { MapContainer, TileLayer, Marker, Polyline, Circle, Popup, useMapEvents } from "react-leaflet";
 import axios from "axios";
 
@@ -45,7 +45,6 @@ export default function WeatherRouteMap() {
     if (points.length === 2) {
       processRoute(points[0], points[1]);
     }
-    // eslint-disable-next-line
   }, [points]);
 
   async function processRoute(start, end) {
@@ -68,7 +67,7 @@ export default function WeatherRouteMap() {
             ]);
           }
         }
-      } catch (e) {
+      } catch {
         // Ignore errors for demo
       }
     }

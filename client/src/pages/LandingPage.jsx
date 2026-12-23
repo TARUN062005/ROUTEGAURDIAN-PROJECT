@@ -60,7 +60,7 @@ const PRESETS = [
     riskLevel: 'Low',
     waypoints: ['Bay of Bengal Sector', 'Arabian Sea Corridor', 'Oman Airspace'],
     weatherAlert: 'Strong head winds detected over Arabian Sea. Minimal turbulence.',
-    geoAlert: 'Oman airspace traffic coordination advisory active. Flight path cleared.',
+    geoAlert: 'Oman airspace traffic coordination advisory active. Illustrative route only.',
     color: '#FF5C7A',
     svgPath: 'M 340,280 Q 200,180 60,80',
     originX: 340, originY: 280,
@@ -146,7 +146,7 @@ const LandingPage = () => {
           {/* Links */}
           <div className="flex items-center gap-6 text-xs font-bold uppercase tracking-wider">
             <button onClick={() => scrollToSection('features')} className="text-slate-400 hover:text-white transition-colors cursor-pointer">Core Pillars</button>
-            <button onClick={() => scrollToSection('intelligence')} className="text-slate-400 hover:text-white transition-colors cursor-pointer">Live Alerts</button>
+            <button onClick={() => scrollToSection('intelligence')} className="text-slate-400 hover:text-white transition-colors cursor-pointer">Reports</button>
             <Link to="/auth" className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-black shadow-md shadow-cyan-500/10 hover:shadow-cyan-400/20 transition-all duration-300 transform active:scale-95">
               Launch Console
             </Link>
@@ -160,7 +160,7 @@ const LandingPage = () => {
           
           {/* Tagline */}
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-950/40 border border-cyan-500/30 text-cyan-400 text-[10px] font-black uppercase tracking-wider">
-            <Activity size={10} className="animate-pulse" /> Live Telemetry Linked
+            <Activity size={10} className="animate-pulse" /> SIMULATED · Example routes
           </div>
           
           <h1 className="text-4xl sm:text-5xl lg:text-[3.25rem] font-black text-white leading-[1.15] tracking-tight">
@@ -176,7 +176,7 @@ const LandingPage = () => {
               Access The Console <ArrowRight size={14} />
             </Link>
             <button onClick={() => scrollToSection('intelligence')} className="px-6 py-3.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-700 text-white font-bold text-xs uppercase tracking-wider transition-all cursor-pointer">
-              Live Threat Stream
+              Incident reports
             </button>
           </div>
         </div>
@@ -327,7 +327,7 @@ const LandingPage = () => {
               <div className="space-y-1">
                 <h3 className="text-sm font-black text-white uppercase tracking-wider">Route Optimization</h3>
                 <p className="text-xs text-slate-400 leading-relaxed font-medium">
-                  AI-driven waypoint generators mapping distance-optimized routes across multi-mode transportation lines.
+                  Provider routes and estimated waypoints across multi-mode transportation lines.
                 </p>
               </div>
             </div>
@@ -372,7 +372,7 @@ const LandingPage = () => {
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-500/10 border border-red-500/20 text-red-400 text-[10px] font-black uppercase tracking-wider">
                 GEO_RISK_ENGINE Threat Feed
               </div>
-              <h2 className="text-2xl sm:text-3xl font-black text-white uppercase">Live Risk Telemetry Stream</h2>
+              <h2 className="text-2xl sm:text-3xl font-black text-white uppercase">Incident reports · Sign in for current availability</h2>
               <p className="text-slate-400 text-xs sm:text-sm max-w-lg leading-relaxed font-medium">
                 Active alerts currently cached in our platform georisk index. Operations monitors evaluate these threats to protect transiting vessels.
               </p>

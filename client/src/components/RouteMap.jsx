@@ -226,7 +226,7 @@ const ClusteredIncidentMarkers = ({ events }) => {
                                 />
                               );
                             }
-                          } catch (err) {}
+                          } catch { /* optional operation unavailable */ }
                           return null;
                         })()}
                         <span className="font-bold text-white">{event.publisher}</span>
@@ -348,7 +348,7 @@ const NavigationSimulator = ({ coords, isActive, isNavigating, speedMultiplier, 
               map.panTo(interpPos, { animate: true, duration: 0.5 });
             }
           }
-        } catch (_) {}
+        } catch { /* optional operation unavailable */ }
       }
 
       animationRef.current = requestAnimationFrame(animate);
@@ -403,11 +403,11 @@ const makeAirportMarkerIcon = (type) => {
 };
 
 const AnimatedPolyline = ({ positions, children, ...props }) => {
-  const [visibleCoords, setVisibleCoords] = useState([]);
+  const [frame, setFrame] = useState(null);
+  const visibleCoords = frame?.positions === positions ? frame?.points ?? [] : [];
 
   useEffect(() => {
     if (!positions || positions.length === 0) {
-      setVisibleCoords([]);
       return;
     }
 
@@ -417,11 +417,10 @@ const AnimatedPolyline = ({ positions, children, ...props }) => {
     const steps = Math.min(totalPoints, 45);
     const stepInterval = duration / steps;
     
-    setVisibleCoords([positions[0]]);
 
     const timer = setInterval(() => {
       currentIdx = Math.min(currentIdx + Math.ceil(totalPoints / steps), totalPoints);
-      setVisibleCoords(positions.slice(0, currentIdx));
+      setFrame({ positions, points: positions.slice(0, currentIdx) });
       if (currentIdx >= totalPoints) {
         clearInterval(timer);
       }
@@ -444,7 +443,7 @@ const MapFitBounds = ({ allRoutes }) => {
     try {
       const bounds = L.polyline(coords).getBounds();
       if (bounds.isValid()) map.fitBounds(bounds, { padding: [60, 60], maxZoom: 12, duration: 0.8 });
-    } catch (_) {}
+    } catch { /* optional operation unavailable */ }
   }, [allRoutes, map]);
   return null;
 };
@@ -496,10 +495,9 @@ const LocateMeButton = () => {
 // ── MAIN MAP ─────────────────────────────────────────────────────
 export const RouteMap = ({
   selectedSource, selectedDestination,
-  setSelectedSource, setSelectedDestination,
   vehicleMode = 'truck',
   freightMode = 'ship',
-  onClearRoute, onRouteData,
+  onRouteData,
   activeRouteIndex = 0, onSetActiveRoute,
   isNavigating = false, simSpeed = 2,
   simResetToken = 0,
@@ -508,7 +506,6 @@ export const RouteMap = ({
   replayingShipment = null,
   setReplayingShipment = null,
   centerMapTo = null,
-  setCenterMapTo = null,
 }) => {
   const [allRoutes, setAllRoutes]           = useState([]);
   const [loading, setLoading]               = useState(false);
@@ -928,22 +925,12 @@ export const RouteMap = ({
 
   // ── Active route risk intelligence ────────────────────────────────────────
   const activeIntel    = allRoutes[activeRouteIndex]?.intelligence ?? null;
-  const riskScore      = activeIntel?.riskScore    ?? 0;
+  const riskScore      = activeIntel?.riskScore ?? '—';
   const riskSeverity   = activeIntel?.severity     ?? 'STABLE';
   const riskZones      = activeIntel?.riskZones    ?? [];
 
   // Duration formatter: show in hours/days for ship, minutes for land/air
-  const formatDuration = (seconds) => {
-    if (freightMode === 'ship') {
-      const days = seconds / 86400;
-      return days >= 1 ? `${days.toFixed(1)} days` : `${(seconds / 3600).toFixed(0)} hrs`;
-    }
-    if (freightMode === 'air') {
-      const hrs = seconds / 3600;
-      return hrs >= 1 ? `${hrs.toFixed(1)} hrs` : `${(seconds / 60).toFixed(0)} min`;
-    }
-    return `${(seconds / 60).toFixed(0)} min`;
-  };
+
 
   const mapLayers = useMemo(() => {
     return [...allRoutes]
@@ -958,7 +945,6 @@ export const RouteMap = ({
           : '#22C55E';
         const color    = isActive ? modeStyle.activeColor : riskLineColor;
         const weight   = isActive ? modeStyle.weight : (isHov ? modeStyle.altWeight + 1 : modeStyle.altWeight);
-        const opacity  = isActive ? 1 : (isHov ? 0.82 : 0.55);
         const dash     = !isActive && freightMode === 'air' ? modeStyle.dashArray : (isActive ? null : modeStyle.dashArray);
 
         // Duration label
@@ -1084,11 +1070,9 @@ export const RouteMap = ({
           </React.Fragment>
         );
       });
-  }, [allRoutes, activeRouteIndex, isNavigating, simSpeed, hoveredRoute, onSetActiveRoute, modeStyle, freightMode, activeLayers]);
+  }, [allRoutes, activeRouteIndex, isNavigating, simSpeed, hoveredRoute, simResetToken, onSetActiveRoute, modeStyle, freightMode, activeLayers]);
 
   const isMaritime = freightMode === 'ship';
-  const srcIcon = isMaritime ? portOriginIcon : startPin;
-  const dstIcon = isMaritime ? portDestIcon   : endPin;
 
   const layerOptions = [
     { id: 'voyager',   label: 'Map',       emoji: '🗺️' },
@@ -1396,7 +1380,7 @@ export const RouteMap = ({
                             />
                           );
                         }
-                      } catch (err) {}
+                      } catch { /* optional operation unavailable */ }
                       return null;
                     })()}
                     <span className="font-bold text-white">{zone.publisher}</span>

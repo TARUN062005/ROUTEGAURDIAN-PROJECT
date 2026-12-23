@@ -1,52 +1,6 @@
-import { useState, useEffect, createContext, useContext, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import axios from 'axios';
-
-const AuthContext = createContext(null);
-
-// Configure global Axios settings for RouteGuardian
-axios.defaults.baseURL = import.meta.env.VITE_BACKEND_URL || '';
-axios.defaults.withCredentials = true;
-
-let csrfTokenMemory = null;
-
-export const fetchCsrfToken = async () => {
-  try {
-    const backendUrl = import.meta.env.VITE_BACKEND_URL || '';
-    const res = await axios.get(`${backendUrl}/api/auth/csrf-token`, { withCredentials: true });
-    if (res.data?.csrfToken) {
-      csrfTokenMemory = res.data.csrfToken;
-    }
-  } catch (err) {
-    console.warn('[AUTH] Failed to fetch CSRF token from bootstrap endpoint:', err.message);
-  }
-};
-// Request interceptor to attach X-XSRF-TOKEN header on mutating requests
-axios.interceptors.request.use(
-  (config) => {
-    config.withCredentials = true; // Always set credentials for CORS compatibility
-    const getCookie = (name) => {
-      const value = `; ${document.cookie}`;
-      const parts = value.split(`; ${name}=`);
-      if (parts.length === 2) return parts.pop().split(';').shift();
-      return null;
-    };
-    const xsrfToken = csrfTokenMemory || getCookie('XSRF-TOKEN');
-    if (xsrfToken && ['post', 'put', 'delete', 'patch'].includes(config.method?.toLowerCase())) {
-      config.headers['X-XSRF-TOKEN'] = xsrfToken;
-      config.headers['X-CSRF-Token'] = xsrfToken;
-    }
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
-
-export const API = axios;
-
-export const useAuth = () => {
-  const context = useContext(AuthContext);
-  if (!context) throw new Error('useAuth must be used within AuthProvider');
-  return context;
-};
+import { API, AuthContext, clearCsrf, fetchCsrfToken } from './useAuth';
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -68,7 +22,7 @@ export const AuthProvider = ({ children }) => {
       // Local sign-out should still proceed even if backend logout fails.
     }
 
-    csrfTokenMemory = null;
+    clearCsrf();
 
     // Clear accessible document cookies
     try {

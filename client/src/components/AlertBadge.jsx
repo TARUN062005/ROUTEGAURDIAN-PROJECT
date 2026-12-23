@@ -13,9 +13,9 @@ const AlertBadge = ({ sourceType }) => {
     SEEDED: 'DEMO'
   };
   
-  const source = sourceType?.toUpperCase() || 'SEEDED';
+  const source = sourceType?.toUpperCase() || 'UNAVAILABLE';
   const styleClass = styles[source] || styles.SEEDED;
-  const labelText = labels[source] || 'DEMO';
+  const labelText = labels[source] || (source === 'REPORTED' ? 'REPORTED' : 'UNAVAILABLE');
   
   return (
     <span className={styleClass}>

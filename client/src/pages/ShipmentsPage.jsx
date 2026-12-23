@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { loadRouteHistory, clearRouteHistory } from '../components/RoutyChatPanel';
 import {
   Anchor, Plane, Truck, ChevronRight, Trash2,
   Package, MapPin, Clock, Shield, AlertTriangle, RefreshCw,
@@ -116,7 +115,7 @@ const ShipmentsPage = () => {
   const [selected, setSelected] = useState(null);
   const [filter, setFilter]   = useState('all');
   const [sortBy, setSortBy]   = useState('date');
-  const [loading, setLoading] = useState(false);
+  const [, setLoading] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [shipmentToDelete, setShipmentToDelete] = useState(null);
   const [loadingRouteId, setLoadingRouteId] = useState(null);

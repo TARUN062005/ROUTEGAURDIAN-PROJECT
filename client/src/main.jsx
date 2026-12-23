@@ -3,7 +3,7 @@ import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import axios from "axios";
 import App from "./App.jsx";
-import { AuthProvider } from "./lib/auth/hooks/useAuth";
+import { AuthProvider } from "./lib/auth/hooks/AuthProvider";
 import "./index.css";
 
 
