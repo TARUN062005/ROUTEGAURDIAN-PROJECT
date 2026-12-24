@@ -1,6 +1,7 @@
 import axios from 'axios';
+import API_BASE from '../apiBase';
 
-const BACKEND = (import.meta.env.VITE_BACKEND_URL || '').replace(/\/+$/, '');
+const BACKEND = API_BASE;
 const API_URL = `${BACKEND}/api/auth`;
 
 const authService = {

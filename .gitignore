@@ -4,6 +4,8 @@
 /.local
 /.python_history
 /.vscode
+/.vscode/mcp.json
+/mcp-server/node_modules/
 /.vscode-server
 /.vscode-server-insiders
 /.vscode-test

@@ -1,0 +1,100 @@
+/* Workspace surfaces share the theme supplied by DashboardLayout. */
+.dashboard-shell[data-view] {
+  --desk-line: color-mix(in srgb, var(--text-primary, white) 13%, transparent);
+  --desk-accent: #52dfca;
+  font-variant-numeric:tabular-nums;
+}
+.dashboard-shell[data-view] .dashboard-nav-item {border-radius:9px;letter-spacing:0;font-size:14px;transition:background-color .16s,color .16s}
+.dashboard-shell[data-view] .dashboard-nav-item.active {background:#133a40;color:#88f4e1;box-shadow:inset 3px 0 #53dcca}
+.dashboard-shell .desk-header {border-bottom:1px solid var(--desk-line);box-shadow:none}
+.desk-header button:has(.lucide-navigation) {background:var(--desk-accent);color:#062322;border:0;border-radius:8px;box-shadow:none}
+.dashboard-shell main h1 {font-weight:650;letter-spacing:-.035em;line-height:1.16}
+.dashboard-shell main h2 {letter-spacing:-.015em}
+.dashboard-shell main :is(button,input,select) {transition-property:background-color,color,box-shadow,border-color,transform;transition-duration:160ms}
+.dashboard-shell main button:active:not(:disabled) {transform:scale(.98)}
+.dashboard-shell main button:disabled {cursor:not-allowed}
+.dashboard-shell[data-view]:not([data-view=dashboard]) main > div {animation:workspace-enter .22s ease-out}
+.dashboard-shell[data-view]:not([data-view=dashboard]) main :is(.rounded-3xl,.rounded-2xl,.dashboard-surface) {border-radius:12px;box-shadow:none}
+.dashboard-shell[data-view]:not([data-view=dashboard]) main :is(button,select,input) {min-height:40px;border-radius:8px}
+.dashboard-shell[data-view]:not([data-view=dashboard]) main p:has(+ h1) {display:none}
+.dashboard-shell main table tbody tr {transition:background .16s}
+.dashboard-shell main table tbody tr:hover {background:#38bdf810}
+.route-desk {position:absolute;z-index:1080;top:24px;left:24px;width:min(354px,calc(100% - 100px));max-height:calc(100% - 72px);overflow:auto;overscroll-behavior:contain;background:#0d1c2b;color:#f4f9ff;border:1px solid #324557;box-shadow:0 12px 36px #05142238;border-radius:16px;padding:20px;animation:workspace-enter 240ms cubic-bezier(.2,.8,.3,1)}
+.route-desk :is(button,a,.desk-title,.desk-recent) {display:flex;align-items:center;gap:9px}
+.route-desk :is(.desk-title,.desk-plan,.desk-recent) {justify-content:space-between}
+.route-desk .desk-title h1 {font-size:23px}
+.desk-title button {width:36px;height:36px;justify-content:center;color:#c4d1dd}
+.route-desk .desk-plan,.route-desk .desk-assist {width:100%;border-radius:8px;font-size:14px;font-weight:600;padding:12px 14px;min-height:46px}
+.desk-plan {margin:16px 0 8px;background:#52dfca;color:#09252a;text-align:left}
+.desk-assist {justify-content:center;background:#172c40;border:1px solid #32475c}
+.desk-recent {margin:24px 0 8px;font-size:14px;font-weight:600}
+.desk-recent a {font-size:13px;color:#89eadd}
+.desk-list p,.desk-row small {color:#b4c7d7;font-size:13px}
+.desk-list p {padding-block:12px}
+.route-desk .desk-row {width:100%;text-align:left;border-top:1px solid #293e51;padding:14px 0}
+.desk-row span {flex:1;min-width:0}
+.desk-row strong,.desk-row small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.desk-row strong {font-size:14px;margin-bottom:4px;font-weight:550}
+.desk-row svg {color:#8cacc1;flex:none}
+.route-desk button:hover {filter:brightness(1.13)}
+.desk-row:hover strong {color:#88f4e1}
+.map-workspace:has(.route-desk) .leaflet-container {background:#dfe9ec}
+.map-workspace:has(.route-desk) .absolute.top-3.left-1\/2 {display:none}
+.rg-chat [role=log] > div:last-child {animation:workspace-enter .18s ease-out}
+.rg-chat [role=log] > div > div {line-height:1.65}
+.rg-chat button[aria-label="Send message"]:enabled {background:#52dfca!important}
+.rg-chat .rg-progress {border-block:1px solid #293d50}
+.rg-chat .rg-progress summary {color:#b9f3e7}
+.rg-chat [role=log] {padding-block:22px}
+.rg-results {animation:workspace-enter .2s ease-out}
+@keyframes workspace-enter {from {opacity:0;transform:translateY(7px)} to {opacity:1;transform:translateY(0)}}
+@media(max-width:900px){
+  .route-desk {top:auto;bottom:30px;left:12px;width:calc(100% - 24px);padding:14px 16px;max-height:48%;border-radius:14px}
+  .route-desk .desk-title h1 {font-size:20px}
+  .route-desk .desk-plan {margin:6px 0}
+  .desk-recent {margin:12px 0 4px}
+  .route-desk .desk-row {padding:10px 0}
+  .map-workspace:has(.route-desk) .leaflet-bottom.leaflet-right {bottom:52%}
+  .map-workspace:has(.route-desk) [title="My location"] {display:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .dashboard-shell * {animation:none!important;transition:none!important}
+}
+
+.archive-totals {display:flex;gap:20px;flex-wrap:wrap;margin:12px 0 20px;border-block:1px solid var(--desk-line);padding:14px 0}
+.archive-count {display:flex;align-items:center;gap:8px}
+.archive-count div {margin:0}
+.archive-count p {margin:0;font-size:14px}
+.archive-count p:first-of-type {font-size:18px;font-weight:600}
+.dashboard-shell[data-view=notifications] main > div,.dashboard-shell[data-view=settings] main > div {padding-top:28px}
+.dashboard-shell[data-view=settings] main button[class*="relative"] {padding-inline:6px}
+.dashboard-shell[data-view=profile] main img {object-fit:cover}
+.dashboard-shell[data-view=profile] main h2 {overflow-wrap:anywhere;line-height:1.25}
+.public-home h1 {font-weight:650;line-height:1.03;letter-spacing:-.045em;font-size:clamp(2.4rem,5vw,4.75rem);max-width:13ch;text-wrap:balance}
+.public-home h2,.public-home h3 {text-transform:none;letter-spacing:-.018em}
+.public-home nav a,.public-home a[href="/auth"] {text-transform:none;letter-spacing:0;border-radius:9px;font-size:14px;font-weight:600}
+.public-home nav a {white-space:nowrap}
+.sign-in-panel,.status-panel {border:1px solid #2c4053;background:#0d1c2b;padding:clamp(20px,5vw,40px);border-radius:18px}
+.sign-in-panel button {border-radius:9px;font-size:15px;min-height:50px;text-transform:none;letter-spacing:0}
+.sign-in-panel button:hover {transform:translateY(-1px)}
+.sign-in-panel h1 {font-weight:650;letter-spacing:-.04em}
+@media(max-width:640px){
+  .archive-totals {display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 0;margin-block:8px}
+  .archive-count {gap:5px}
+  .archive-count p {font-size:12px}
+  .archive-count p:first-of-type {font-size:15px}
+  .shipment-list > div:first-child {padding-block:12px}
+  .public-home nav a {font-size:12px}
+  .public-home section:first-of-type {padding-top:100px;gap:32px}
+}
+
+@media(max-width:900px) {
+  .route-desk .desk-row strong {white-space:normal;overflow-wrap:anywhere}
+  .route-desk .desk-list {max-height:22dvh;overflow:auto}
+}
+@media(min-width:901px) {
+  .route-desk .desk-row strong {white-space:normal;overflow-wrap:anywhere}
+}
+@media(max-height:560px) {
+  .route-desk {max-height:calc(100% - 60px)}
+}

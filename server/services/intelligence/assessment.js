@@ -53,9 +53,10 @@ async function answer(message, userId, prisma, ids, jobs) {
     return 'Saved geographic scores (20 newest active shipments at most, not refreshed):\n' +
       rows.map(r=>r.origin+' → '+r.destination+' · '+(r.riskScore ?? 'unknown')+' · saved '+r.createdAt.toISOString()).join('\n');
   }
-  if (!/waves?|forecast|weather|red sea|chokepoint|delay|safer route|lowest.*risk|compare.*(?:sea|road|air|route)|port activity|wind speed/i.test(message)) return null;
+  if (!/explain|summarize|risk|incidents?|news|waves?|forecast|weather|red sea|chokepoint|delay|safer route|lowest.*risk|compare.*(?:sea|road|air|route)|port activity|wind speed/i.test(message)) return null;
   const reports = [], scores = [];
-  for (const id of Array.isArray(ids) ? ids.slice(0,3) : []) {
+  const accessible = [...new Set(Array.isArray(ids)?ids.slice(0,3):[])];
+  for (const id of accessible) {
     if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id)) continue;
     const job = await jobs.getJob(id);
     if (job?.ownerId !== userId || !job.result?.outlook) continue;

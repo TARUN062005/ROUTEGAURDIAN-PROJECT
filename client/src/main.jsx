@@ -5,6 +5,8 @@ import axios from "axios";
 import App from "./App.jsx";
 import { AuthProvider } from "./lib/auth/hooks/AuthProvider";
 import "./index.css";
+import "./styles/workspace.css";
+import "./styles/product.css";
 
 
 const applyTheme = (themeId) => {

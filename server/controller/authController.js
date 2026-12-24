@@ -50,26 +50,59 @@ function clearOAuthCode(code) {
   if (usedOAuthCodes.has(code)) usedOAuthCodes.delete(code);
 }
 
+// Initiating client origin per OAuth state (validated against the CLIENT_URL
+// allowlist at capture time). Lets the callback redirect users back to the
+// exact hostname (localhost vs 127.0.0.1) that started the login, so session
+// cookies land on the origin the user is actually browsing. State validation
+// itself is unchanged.
+const oauthStateOrigins = new Map();
+
 function storeOAuthState(state) {
   oauthStates.set(state, Date.now());
-  setTimeout(() => oauthStates.delete(state), OAUTH_STATE_TTL_MS);
+  setTimeout(() => { oauthStates.delete(state); oauthStateOrigins.delete(state); }, OAUTH_STATE_TTL_MS);
 }
 
 function consumeOAuthState(state) {
   if (!oauthStates.has(state)) return false;
   oauthStates.delete(state);
+  oauthStateOrigins.delete(state);
   return true;
 }
 
-function getPrimaryClientUrl() {
+function getClientUrls() {
   if (process.env.CLIENT_URL) {
-    const urls = process.env.CLIENT_URL.split(',').map((url) => url.trim());
-    return urls[0];
+    return process.env.CLIENT_URL.split(',').map((url) => url.trim()).filter(Boolean);
   }
   if (process.env.CLIENT_USER) {
-    return `http://localhost:${process.env.CLIENT_USER}`;
+    return [`http://localhost:${process.env.CLIENT_USER}`];
   }
-  return 'http://localhost:5173';
+  return ['http://localhost:5173'];
+}
+
+function getPrimaryClientUrl() {
+  return getClientUrls()[0];
+}
+
+// Capture the origin that initiated the OAuth navigation. The browser sends
+// a Referer on the top-level navigation to /api/auth/<provider>; only origins
+// already present in the CLIENT_URL allowlist are remembered.
+function rememberInitiatingOrigin(req, state) {
+  try {
+    const ref = req.headers.referer || req.headers.referrer;
+    if (!ref) return;
+    const origin = new URL(ref).origin;
+    if (getClientUrls().includes(origin)) oauthStateOrigins.set(state, origin);
+  } catch {
+    // Malformed referer — fall back to the primary client URL.
+  }
+}
+
+// Resolve the post-login redirect target for a callback: the allowlisted
+// initiating origin when known, otherwise the primary configured client URL.
+function getClientUrlForState(state) {
+  const origin = state ? oauthStateOrigins.get(state) : null;
+  if (origin && getClientUrls().includes(origin)) return origin;
+  return getPrimaryClientUrl();
 }
 
 function accessCookieOptions(req) {
@@ -130,6 +163,7 @@ class AuthController {
     };
 
     storeOAuthState(state);
+    rememberInitiatingOrigin(req, state);
     res.cookie('oauth_state', state, {
       httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: OAUTH_STATE_TTL_MS
     });
@@ -140,6 +174,7 @@ class AuthController {
     const rootUrl = 'https://github.com/login/oauth/authorize';
     const state = require('node:crypto').randomBytes(32).toString('hex');
     storeOAuthState(state);
+    rememberInitiatingOrigin(req, state);
     res.cookie('oauth_state', state, {
       httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: OAUTH_STATE_TTL_MS
     });
@@ -157,7 +192,7 @@ class AuthController {
   async googleCallback(req, res) {
     try {
       const { code, state } = req.query;
-      const clientUrl = getPrimaryClientUrl();
+      const clientUrl = getClientUrlForState(state);
 
       if (!code) {
         return res.redirect(`${clientUrl}/auth?error=${encodeURIComponent('Missing Google OAuth code')}`);
@@ -216,7 +251,7 @@ class AuthController {
   async githubCallback(req, res) {
     try {
       const { code, state } = req.query;
-      const clientUrl = getPrimaryClientUrl();
+      const clientUrl = getClientUrlForState(state);
 
       if (!code) {
         return res.redirect(`${clientUrl}/auth?error=${encodeURIComponent('Missing GitHub OAuth code')}`);

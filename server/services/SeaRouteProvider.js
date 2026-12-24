@@ -61,7 +61,11 @@ class SeaRouteProvider {
     if (!features.length) {
       try {
         const main = seaRoute(start, end, units);
-        features = main ? [main] : [];
+        if (main) {
+          features=[main];
+          try { features=require('./marinePaths')(main,haversineKm); }
+          catch { console.warn('[SEAROUTE] Alternative network unavailable'); }
+        }
       } catch (err) {
         console.error('[SEAROUTE] seaRoute failed:', err.message);
         console.error('[SEAROUTE] seaRoute stack:', err.stack);
@@ -69,7 +73,7 @@ class SeaRouteProvider {
       }
     }
 
-    const labels = ['Searoute Optimal', 'Searoute Balanced', 'Searoute Alternative'];
+    const labels = ['Maritime corridor 1', 'Maritime corridor 2', 'Maritime corridor 3'];
     const types = ['Optimal', 'Balanced', 'Alternative'];
     const speedKmh = this.speedKnots * 1.852;
 

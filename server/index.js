@@ -98,7 +98,7 @@ app.use((req, res, next) => {
  * Example .env:
  * CLIENT_URL=http://localhost:5173,http://localhost:5174
  */
-const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173,http://localhost:5174')
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174')
   .split(',')
   .map((o) => o.trim())
   .filter(Boolean);
@@ -131,7 +131,7 @@ const corsOptions = {
     'X-CSRF-Token',
     'x-csrf-token',
   ],
-  exposedHeaders: ['Content-Range', 'X-Content-Range'],
+  exposedHeaders: ['Content-Range', 'X-Content-Range', 'Retry-After'],
   maxAge: 86400,
   optionsSuccessStatus: 200,
 };
@@ -166,8 +166,8 @@ const authLimiter = rateLimit({
 });
 
 const aiChatLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000, // 1 min
-  max: 10,
+  windowMs: 60000,
+  max: 40,
   standardHeaders: true,
   legacyHeaders: false,
   validate: { trustProxy: true },
@@ -213,7 +213,13 @@ const shipmentCreationLimiter = rateLimit({
   },
 });
 
+const pollingLimiter = rateLimit({
+  windowMs:60000, max:120, standardHeaders:true, legacyHeaders:false,
+  message:{success:false,message:'Polling too frequently. Please wait a minute.'}
+});
+app.get('/api/ai/risk/status/:jobId',pollingLimiter);
 const generalLimiter = rateLimit({
+  skip: req => (req.method==='GET' && /^\/ai\/risk\/status\/[^/]+$/.test(req.path)) || /^\/ai\/(agent\/chat|intent|directions|routes\/compare)$/.test(req.path),
   windowMs: 15 * 60 * 1000,
   max: 200,
   standardHeaders: true,
@@ -243,10 +249,9 @@ app.use('/api/ai/risk/analyze', riskAnalysisLimiter);
 app.use('/api/ai/alerts', riskAnalysisLimiter);
 app.use('/api/ai/article-content', riskAnalysisLimiter);
 
-app.use('/api/ai/shipment', shipmentCreationLimiter);
+app.post('/api/ai/shipment', shipmentCreationLimiter);
 
-app.use('/api/admin', generalLimiter);
-app.use('/api/user', generalLimiter);
+// Count each API request once, including user and admin requests.
 app.use('/api', generalLimiter);
 
 /**
@@ -479,7 +484,9 @@ app.get('/api/docs', (req, res) => {
       admin: 'Use same token format, role must be ADMIN',
     },
     rateLimits: {
-      auth: '15 requests per 15 minutes',
+      auth: '20 requests per 15 minutes',
+      chat: '40 requests per minute',
+      riskPolling: '120 requests per minute',
       user: '200 requests per 15 minutes',
       admin: '300 requests per 15 minutes',
     },

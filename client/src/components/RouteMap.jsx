@@ -1,3 +1,5 @@
+import { routeColors, routeLabel } from '../lib/routeOptions';
+import SavedCorridors from './SavedCorridors';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { MapContainer, TileLayer, Marker, Polyline, Circle, Popup, useMap, CircleMarker, ZoomControl, Tooltip } from 'react-leaflet';
 import L from 'leaflet';
@@ -7,16 +9,30 @@ import { X, Layers, Crosshair, Anchor, AlertTriangle, Shield, Radio } from 'luci
 import { RiskIntelPanel } from './RiskIntelPanel';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getFallbackImage } from '../lib/imageUtils';
+import API_BASE from '../lib/apiBase';
+import { normalizeTransportMode, modeToVehicle, modeSummaryLabel } from '../lib/transportMode';
 
-const BASE_URL = import.meta.env.VITE_BACKEND_URL || '';
+const BASE_URL = API_BASE;
 
+// Basemap providers. The default ("map") uses key-free OpenStreetMap standard
+// tiles. CARTO styles remain as options; if a provider fails to deliver tiles
+// repeatedly, the map automatically falls back to the OSM basemap and offers
+// a retry. Attribution is rendered per-provider (see tileAttribution below).
 const tileUrls = {
-  voyager:   'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-  dark:      'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+  map:       'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  street:    'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+  dark:      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
   light:     'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
   satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
   terrain:   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Terrain_Base/MapServer/tile/{z}/{y}/{x}',
-  osm:       'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+};
+const tileAttribution = {
+  map:       '© OpenStreetMap contributors',
+  street:    '© CARTO, © OpenStreetMap contributors',
+  dark:      '© Esri — World Dark Gray Canvas',
+  light:     '© CARTO, © OpenStreetMap contributors',
+  satellite: '© Esri — World Imagery',
+  terrain:   '© Esri — World Terrain Base',
 };
 
 const isValidCoord = c => Array.isArray(c) && c.length === 2 && !isNaN(c[0]) && !isNaN(c[1]);
@@ -402,7 +418,7 @@ const makeAirportMarkerIcon = (type) => {
   });
 };
 
-const AnimatedPolyline = ({ positions, children, ...props }) => {
+const AnimatedPolyline = ({ positions, children, eventHandlers, ...style }) => {
   const [frame, setFrame] = useState(null);
   const visibleCoords = frame?.positions === positions ? frame?.points ?? [] : [];
 
@@ -430,11 +446,11 @@ const AnimatedPolyline = ({ positions, children, ...props }) => {
   }, [positions]);
 
   if (visibleCoords.length < 2) return null;
-  return <Polyline positions={visibleCoords} {...props}>{children}</Polyline>;
+  return <Polyline positions={visibleCoords} pathOptions={{...style,interactive:!!eventHandlers}} eventHandlers={eventHandlers}>{children}</Polyline>;
 };
 
 // ── Fit map bounds ───────────────────────────────────────────────
-const MapFitBounds = ({ allRoutes }) => {
+const MapFitBounds = ({ allRoutes, summaryVisible }) => {
   const map = useMap();
   useEffect(() => {
     if (!allRoutes?.length) return;
@@ -442,9 +458,21 @@ const MapFitBounds = ({ allRoutes }) => {
     if (!coords.length) return;
     try {
       const bounds = L.polyline(coords).getBounds();
-      if (bounds.isValid()) map.fitBounds(bounds, { padding: [60, 60], maxZoom: 12, duration: 0.8 });
+      if (!bounds.isValid()) return;
+      const fit = () => {
+        const { x, y } = map.getSize();
+        const cover = summaryVisible && window.innerWidth < 768 ? Math.round(y * 0.58) : 0;
+        map.fitBounds(bounds, {
+          paddingTopLeft: [Math.min(48, x / 8), Math.min(88, (y - cover) / 3)],
+          paddingBottomRight: [Math.min(48, x / 8), cover + 28],
+          maxZoom: 12, animate: false
+        });
+      };
+      fit();
+      map.on('resize', fit);
+      return () => map.off('resize', fit);
     } catch { /* optional operation unavailable */ }
-  }, [allRoutes, map]);
+  }, [allRoutes, map, summaryVisible]);
   return null;
 };
 
@@ -470,11 +498,24 @@ const CenterMapControl = ({ centerCoord }) => {
 };
 
 // ── Locate-me control ────────────────────────────────────────────
-const LocateMeButton = () => {
+// ── Keep the map in sync with container size changes (sidebar /
+//    intelligence-panel transitions) so tiles never stay blank ────
+const ResizeWatcher = () => {
+  const map = useMap();
+  useEffect(() => {
+    const container = map.getContainer();
+    const ro = new ResizeObserver(() => map.invalidateSize({ debounceMoveend: true }));
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [map]);
+  return null;
+};
+
+const LocateMeButton = ({ offsetRight = 0 }) => {
   const map = useMap();
   const [busy, setBusy] = useState(false);
   return (
-    <div className="leaflet-bottom leaflet-right" style={{ marginBottom: '90px' }}>
+    <div className="leaflet-bottom leaflet-right" style={{ marginBottom: '90px', marginRight: offsetRight, transition: 'margin-right 0.22s ease' }}>
       <div className="leaflet-control">
         <button onClick={() => {
           if (!navigator.geolocation) return;
@@ -483,7 +524,7 @@ const LocateMeButton = () => {
             p => { map.flyTo([p.coords.latitude, p.coords.longitude], 10, { duration: 1.2 }); setBusy(false); },
             () => setBusy(false)
           );
-        }} title="My location"
+        }} title="My location" aria-label="Show my location" aria-busy={busy}
           className={`w-[30px] h-[30px] bg-white border border-slate-300 rounded flex items-center justify-center shadow-sm hover:bg-slate-50 transition-colors ${busy ? 'opacity-60' : ''}`}>
           <Crosshair size={14} className={busy ? 'animate-spin text-blue-500' : 'text-slate-600'} />
         </button>
@@ -498,22 +539,26 @@ export const RouteMap = ({
   vehicleMode = 'truck',
   freightMode = 'ship',
   onRouteData,
-  track, activeRouteIndex = 0, onSetActiveRoute,
+  track, recentRoutes, onLoadRecent, summaryVisible, showRiskPanel, setShowRiskPanel, activeRouteIndex = 0, onSetActiveRoute,
   isNavigating = false, simSpeed = 2,
   simResetToken = 0,
   aiRecommendation = null,
   resetSignal = null,
+  suppliedRoutes = null,
   replayingShipment = null,
   setReplayingShipment = null,
   centerMapTo = null,
 }) => {
   const [allRoutes, setAllRoutes]           = useState([]);
   const [loading, setLoading]               = useState(false);
-  const [mapType, setMapType]               = useState('voyager');
+  const [mapType, setMapType]               = useState('map');
+  const [tileWarning, setTileWarning]       = useState(null);   // { from } after auto-fallback
+  const [tilesLoading, setTilesLoading]     = useState(false);
+  const tileErrorCounts = useRef({});
   const [showSeamarks, setShowSeamarks]     = useState(false);
   const [showLayerPicker, setShowLayerPicker] = useState(false);
   const [hoveredRoute, setHoveredRoute]     = useState(null);
-  const [showRiskPanel, setShowRiskPanel]   = useState(false);
+
   // Port-snapped coordinates (sea mode only) — these are the actual port locations
   const [portOriginCoord, setPortOriginCoord] = useState(null);
   const [portDestCoord,   setPortDestCoord]   = useState(null);
@@ -536,7 +581,30 @@ export const RouteMap = ({
 
   useEffect(() => { setShowSeamarks(freightMode === 'ship'); }, [freightMode]);
 
+  // Basemap health: track tile errors per provider; after repeated failures
+  // fall back to the key-free OSM basemap and surface a dismissible notice.
+  const handleTileError = useCallback(() => {
+    tileErrorCounts.current[mapType] = (tileErrorCounts.current[mapType] || 0) + 1;
+    if (tileErrorCounts.current[mapType] >= 6 && mapType !== 'map') {
+      setTileWarning({ from: mapType });
+      setMapType('map');
+      tileErrorCounts.current[mapType] = 0;
+    }
+  }, [mapType]);
+
+  useEffect(() => {
+    setTilesLoading(true);
+    const t = setTimeout(() => setTilesLoading(false), 6000);
+    return () => clearTimeout(t);
+  }, [mapType]);
+
   const onRouteDataRef = useRef(onRouteData);
+  // Notify the dashboard after commit, never inside a state updater.
+  useEffect(() => {
+    if (!replayingShipment && allRoutes.some(r => r.intelligence && !r.intelligence.loading)) {
+      onRouteDataRef.current?.({ allRoutes });
+    }
+  }, [allRoutes, replayingShipment]);
   useEffect(() => { onRouteDataRef.current = onRouteData; }, [onRouteData]);
 
   useEffect(() => {
@@ -555,22 +623,23 @@ export const RouteMap = ({
     setRouteError(null);
     onSetActiveRoute?.(0);
     onRouteDataRef.current?.({ allRoutes: [], activeRouteIndex: 0 });
-  }, [resetSignal, onSetActiveRoute]);
+  }, [resetSignal, onSetActiveRoute, setShowRiskPanel]);
 
-  const fetchRoutes = useCallback(async (start, end, mode) => {
+  const fetchRoutes = useCallback(async (start, end, mode, signal) => {
     if (replayingShipment) return;
     setLoading(true);
     try {
-      const res = await axios.get(`${BASE_URL}/api/ai/directions`, {
-        params: {
+      const res = suppliedRoutes?.length ? {data:{success:true,routes:suppliedRoutes}} : await axios.get(`${BASE_URL}/api/ai/directions`, {
+        signal, params: {
           startLat: parseFloat(start.lat), startLng: parseFloat(start.lng || start.lon),
           endLat: parseFloat(end.lat),     endLng: parseFloat(end.lng || end.lon),
           vehicle: mode, sourceName: start.display_name, destName: end.display_name,
         },
       });
+      if(signal.aborted) return;
       if (res.data.success && res.data.routes?.length > 0) {
         const scale = { car: 1, bike: 3, foot: 8, bus: 1.5, truck: 1.3 }[mode] || 1;
-        const processed = res.data.routes.map((r, i) => ({
+        const processed = res.data.routes.slice(0,3).map((r, i) => ({
           ...r, id: i,
           coords: r.geometry.coordinates.map(c => [c[1], c[0]]),
           intelligence: { loading: true },
@@ -619,6 +688,7 @@ export const RouteMap = ({
           };
 
           while (attempt < maxRetries && !success) {
+            if(signal.aborted) return;
             attempt++;
             const statusText = getStatusText(attempt);
             console.log(`[RouteMap] Fetching risk intelligence: attempt ${attempt}/${maxRetries} - ${statusText}`);
@@ -650,6 +720,7 @@ export const RouteMap = ({
                    const maxPollAttempts = 24;
                    
                    while (!isDone && pollAttempts < maxPollAttempts) {
+                     if(signal.aborted) return;
                      pollAttempts++;
                      await new Promise(resolve => setTimeout(resolve, 5000));
                      
@@ -674,9 +745,9 @@ export const RouteMap = ({
                 }
 
                 if (success && finalIntel) {
+                  if(signal.aborted) return;
                   setAllRoutes(curr => {
                     const updated = curr.map(cr => cr.id === route.id ? { ...cr, intelligence: finalIntel } : cr);
-                    onRouteDataRef.current?.({ allRoutes: updated, activeRouteIndex: 0 });
                     return updated;
                   });
                   break;
@@ -691,6 +762,7 @@ export const RouteMap = ({
             }
           }
 
+          if(signal.aborted) return;
           if (!success) {
             console.error('[RouteMap] All risk intelligence fetch retries exhausted. Developer logs trace:', lastError?.message);
             // Phase 7: Pass backend _meta into error state so Dashboard can show failureReason
@@ -711,7 +783,6 @@ export const RouteMap = ({
                   _meta: backendMeta,
                 }
               } : cr);
-              onRouteDataRef.current?.({ allRoutes: updated, activeRouteIndex: 0 });
               return updated;
             });
           }
@@ -724,6 +795,7 @@ export const RouteMap = ({
         setRouteError('No route could be generated between these points.');
       }
     } catch (err) {
+      if(signal.aborted) return;
       console.error('Route fetch error:', err.message);
       setAllRoutes([]);
       setPortOriginCoord(null); setPortDestCoord(null);
@@ -732,9 +804,9 @@ export const RouteMap = ({
       const errMsg = err.response?.data?.details || err.response?.data?.error || err.message || 'Routing engine failed';
       setRouteError(errMsg);
     } finally {
-      setLoading(false);
+      if(!signal.aborted) setLoading(false);
     }
-  }, [freightMode, replayingShipment]);
+  }, [freightMode, replayingShipment, suppliedRoutes]);
 
   useEffect(() => {
     if (replayingShipment) {
@@ -800,13 +872,20 @@ export const RouteMap = ({
       mappedAiReport.operatorDecision = mappedAiReport.operatorDecision || mappedAiReport.operator_decision;
       mappedAiReport.operator_decision = mappedAiReport.operatorDecision;
 
+      const analyzedAt = replayingShipment.analyzedAt || replayingShipment.analyzed_at || null;
+
       const restoredIntel = {
         riskScore,
         risk_score: riskScore,
         safetyScore,
         safety_score: safetyScore,
-        recommendedMode: replayingShipment.riskSummary || 'low-risk',
-        recommended_mode: replayingShipment.riskSummary || 'low-risk',
+        // The saved risk summary is prose, not a transport mode — never render
+        // it as a "recommended mode".
+        recommendedMode: null,
+        recommended_mode: null,
+        analyzedAt,
+        analyzed_at: analyzedAt,
+        lastScanned: analyzedAt,
         alertsCount: alerts.length,
         alerts_count: alerts.length,
         events: alerts,
@@ -836,7 +915,9 @@ export const RouteMap = ({
         }),
         zoneIntersections: [],
         waypointReports: waypoints,
-        summary: `Corridor risk evaluated as ${severity}.`,
+        summary: riskScore != null
+          ? `Corridor risk evaluated as ${severity}.`
+          : 'Saved shipment restored. No risk score was stored with this analysis.',
         severity: severity,
         riskLevel: severity,
         risk_level: severity,
@@ -844,21 +925,27 @@ export const RouteMap = ({
         ai_report: mappedAiReport
       };
 
+      // Normalize the stored mode once: 'ship'/'sea' → sea, 'truck'/'road' →
+      // road, 'air' → air. Unknown modes stay unknown — never default to air.
+      const normMode = normalizeTransportMode(replayingShipment.mode);
+
       const replayedRoute = {
         id: 0,
         type: 'Replayed Route',
+        origin: replayingShipment.origin,
+        destination: replayingShipment.destination,
         geometry: replayingShipment.routeGeometry,
         coords: coords.map(c => [c[1], c[0]]),
         distance: replayingShipment.distance,
         duration: replayingShipment.eta,
-        summary: replayingShipment.mode === 'road' ? 'Road Route' : replayingShipment.mode === 'sea' ? 'Sea Route' : 'Air Route',
+        summary: modeSummaryLabel(normMode),
         intelligence: restoredIntel,
-        vehicle: replayingShipment.mode === 'road' ? 'truck' : replayingShipment.mode === 'sea' ? 'ship' : 'air'
+        vehicle: modeToVehicle(normMode)
       };
 
       setAllRoutes([replayedRoute]);
       
-      if (replayingShipment.mode === 'sea') {
+      if (normMode === 'sea') {
         const startPt = [coords[0][1], coords[0][0]];
         const endPt = [coords[coords.length - 1][1], coords[coords.length - 1][0]];
         setPortOriginCoord(startPt);
@@ -868,7 +955,7 @@ export const RouteMap = ({
 
         setAirportOriginCoord(null); setAirportDestCoord(null);
         setAirportOriginName(null);  setAirportDestName(null);
-      } else if (replayingShipment.mode === 'air') {
+      } else if (normMode === 'air') {
         const startPt = [coords[0][1], coords[0][0]];
         const endPt = [coords[coords.length - 1][1], coords[coords.length - 1][0]];
         setAirportOriginCoord(startPt);
@@ -887,13 +974,14 @@ export const RouteMap = ({
 
       onRouteDataRef.current?.({ allRoutes: [replayedRoute], activeRouteIndex: 0 });
       setRouteError(null);
-      setShowRiskPanel(true);
+      setShowRiskPanel(false);
       return;
     }
 
     if (selectedSource && selectedDestination) {
-      const t = setTimeout(() => fetchRoutes(selectedSource, selectedDestination, vehicleMode), 300);
-      return () => clearTimeout(t);
+      const controller=new AbortController();
+      const t = setTimeout(() => fetchRoutes(selectedSource, selectedDestination, vehicleMode,controller.signal), 300);
+      return () => {clearTimeout(t); controller.abort();};
     } else {
       setAllRoutes([]);
       setPortOriginCoord(null); setPortDestCoord(null);
@@ -901,7 +989,7 @@ export const RouteMap = ({
       onRouteDataRef.current?.({ allRoutes: [], activeRouteIndex: 0 });
       setRouteError(null);
     }
-  }, [selectedSource, selectedDestination, vehicleMode, fetchRoutes, replayingShipment, setReplayingShipment]);
+  }, [selectedSource, selectedDestination, vehicleMode, fetchRoutes, replayingShipment, setReplayingShipment, setShowRiskPanel]);
 
   const sourceCoord = useMemo(() => {
     if (!selectedSource) return null;
@@ -916,17 +1004,10 @@ export const RouteMap = ({
   }, [selectedDestination]);
 
   // ── Per-mode visual strategy ──────────────────────────────────────
-  const MODE_STYLE = {
-    ship:  { activeColor: '#00C2FF', altColor: '#00C2FF', glowColor: 'transparent', weight: 5, altWeight: 4, dashArray: null,    glowW: 0 },
-    air:   { activeColor: '#00C2FF', altColor: '#00C2FF', glowColor: 'transparent', weight: 4, altWeight: 3, dashArray: '12 8',  glowW: 0 },
-    truck: { activeColor: '#00C2FF', altColor: '#00C2FF', glowColor: 'transparent', weight: 5, altWeight: 4, dashArray: null,    glowW: 0 },
-  };
-  const modeStyle = MODE_STYLE[freightMode] || MODE_STYLE.truck;
-
-  // ── Active route risk intelligence ────────────────────────────────────────
   const activeIntel    = allRoutes[activeRouteIndex]?.intelligence ?? null;
   const riskScore      = activeIntel?.riskScore ?? '—';
-  const riskSeverity   = activeIntel?.severity     ?? 'STABLE';
+  const riskSeverity   = activeIntel?.severity     ?? 'UNKNOWN';
+  const hasRiskScore   = riskScore !== '—' && riskScore != null;
   const riskZones      = activeIntel?.riskZones    ?? [];
 
   // Duration formatter: show in hours/days for ship, minutes for land/air
@@ -939,13 +1020,10 @@ export const RouteMap = ({
         if (!route.coords?.length) return null;
         const isActive = route.id === activeRouteIndex;
         const isHov    = hoveredRoute === route.id && !isActive;
-        const riskSev  = route.intelligence?.severity || 'STABLE';
-        const riskLineColor = riskSev === 'CRITICAL' ? '#EF4444'
-          : (riskSev === 'HIGH' || riskSev === 'CAUTION') ? '#F59E0B'
-          : '#22C55E';
-        const color    = isActive ? modeStyle.activeColor : riskLineColor;
-        const weight   = isActive ? modeStyle.weight : (isHov ? modeStyle.altWeight + 1 : modeStyle.altWeight);
-        const dash     = !isActive && freightMode === 'air' ? modeStyle.dashArray : (isActive ? null : modeStyle.dashArray);
+        const riskSev  = route.intelligence?.severity || 'UNKNOWN';
+        const color=routeColors[route.id] || routeColors[0];
+        const weight=isActive ? 8 : isHov ? 7 : 6;
+        const dash=route.id===1?'14 5':route.id===2?'5 5':null;
 
         // Duration label
         const durLabel = freightMode === 'ship'
@@ -995,7 +1073,7 @@ export const RouteMap = ({
                 positions={route.coords}
                 color={color}
                 weight={isActive ? weight - 1 : (isHov ? weight - 1 : weight - 1)}
-                opacity={isActive ? 1.0 : 0.7}
+                opacity={isActive ? 1.0 : 0.94}
                 lineCap="round"
                 lineJoin="round"
                 dashArray={dash}
@@ -1008,10 +1086,10 @@ export const RouteMap = ({
                 <Tooltip sticky direction="top" opacity={1} className="!border-0 !shadow-none !p-0 !bg-transparent">
                   <div
                     className="text-white px-3 py-2 rounded-xl text-xs font-bold shadow-xl pointer-events-none whitespace-nowrap"
-                    style={{ background: isActive ? modeStyle.activeColor : riskLineColor }}
+                    style={{ background: "#102138",borderLeft:"5px solid "+color }}
                   >
-                    {durLabel}
-                    {route.summary && <span className="ml-2 opacity-70 font-normal">· {route.summary}</span>}
+                    {routeLabel(route.id,!!replayingShipment)} · {durLabel}
+
                     {!isActive && (
                       <span
                         className="ml-2 text-[8px] font-black uppercase tracking-wide px-1.5 py-0.5 rounded"
@@ -1070,18 +1148,22 @@ export const RouteMap = ({
           </React.Fragment>
         );
       });
-  }, [allRoutes, activeRouteIndex, isNavigating, simSpeed, hoveredRoute, simResetToken, onSetActiveRoute, modeStyle, freightMode, activeLayers]);
+  }, [allRoutes, activeRouteIndex, isNavigating, simSpeed, hoveredRoute, simResetToken, onSetActiveRoute, freightMode, activeLayers, replayingShipment]);
 
   const isMaritime = freightMode === 'ship';
 
   const layerOptions = [
-    { id: 'voyager',   label: 'Map',       emoji: '🗺️' },
+    { id: 'map',       label: 'Map',       emoji: '🗺️' },
     { id: 'satellite', label: 'Satellite', emoji: '🛰️' },
     { id: 'terrain',   label: 'Terrain',   emoji: '⛰️' },
     { id: 'dark',      label: 'Dark',      emoji: '🌑' },
     { id: 'light',     label: 'Light',     emoji: '☀️' },
-    { id: 'osm',       label: 'Street',    emoji: '🏙️' },
+    { id: 'street',    label: 'Street',    emoji: '🏙️' },
   ];
+
+  // When the intelligence panel is open, map controls shift left so they are
+  // never hidden or unclickable behind it.
+  const intelPanelOffset = showRiskPanel ? 'calc(min(390px, 100%) + 12px)' : '12px';
 
   return (
     <div className="w-full h-full relative overflow-hidden dashboard-shell">
@@ -1134,15 +1216,56 @@ export const RouteMap = ({
             <span className="text-[10px] font-black text-white uppercase tracking-widest">
               {freightMode === 'ship'  ? 'Maritime Route Intelligence'
              : freightMode === 'air'  ? 'Air Route · Great-Circle Path'
-             : 'Road Route Intelligence'}
+             : freightMode === 'truck' ? 'Road Route Intelligence'
+             : 'Route Intelligence'}
             </span>
             {isMaritime && showSeamarks && <span className="text-[8px] font-bold" style={{ color: 'var(--text-secondary)' }}>· OpenSeaMap</span>}
           </motion.div>
         </AnimatePresence>
       </div>
 
+      {/* Basemap loading indicator */}
+      {tilesLoading && (
+        <div className="absolute top-3 left-3 z-[1050] flex items-center gap-2 px-2.5 py-1.5 rounded-lg border dashboard-surface-strong"
+          role="status" aria-live="polite">
+          <div className="w-3 h-3 rounded-full border-2 border-t-transparent border-cyan-400 animate-spin" />
+          <span className="text-[9px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>Loading basemap…</span>
+        </div>
+      )}
+
+      {/* Basemap fallback notice */}
+      <AnimatePresence>
+        {tileWarning && (
+          <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
+            className="absolute top-14 left-3 z-[1050] max-w-[260px] p-3 rounded-xl border dashboard-surface-strong"
+            role="alert">
+            <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              The "{layerOptions.find(l => l.id === tileWarning.from)?.label || tileWarning.from}" basemap could not load tiles. Showing the OpenStreetMap fallback.
+            </p>
+            <div className="flex items-center gap-2 mt-2">
+              <button
+                onClick={() => { tileErrorCounts.current[tileWarning.from] = 0; setMapType(tileWarning.from); setTileWarning(null); }}
+                className="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider"
+                style={{ background: 'rgba(0,194,255,0.14)', color: 'var(--accent)' }}>
+                Retry
+              </button>
+              <button onClick={() => setTileWarning(null)} aria-label="Dismiss basemap notice"
+                className="p-1" style={{ color: 'var(--text-muted)' }}>
+                <X size={12} />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Basemap attribution (provider requirement) */}
+      <div className="absolute bottom-1 left-1 z-[1000] pointer-events-none px-1.5 py-0.5 rounded text-[9px]"
+        style={{ background: 'rgba(11,18,32,0.72)', color: 'var(--text-secondary)' }}>
+        {tileAttribution[mapType]}
+      </div>
+
       {/* Layer picker — top right */}
-      <div className="absolute top-3 right-3 z-[1050] flex flex-col items-end gap-2">
+      <div className="absolute top-3 z-[1050] flex flex-col items-end gap-2" style={{ right: intelPanelOffset, transition: 'right 0.22s ease' }}>
         <AnimatePresence>
           {showLayerPicker && (
             <motion.div initial={{ opacity: 0, y: -6, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -1152,6 +1275,8 @@ export const RouteMap = ({
               <div className="grid grid-cols-3 gap-1.5">
                 {layerOptions.map(t => (
                   <button key={t.id} onClick={() => { setMapType(t.id); setShowLayerPicker(false); }}
+                    aria-pressed={mapType === t.id}
+                    aria-label={`Basemap: ${t.label}`}
                     className={`flex flex-col items-center justify-center gap-1 h-[54px] rounded-xl border transition-all ${mapType === t.id ? 'text-white' : ''}`}
                     style={{
                       background: mapType === t.id ? 'rgba(0,194,255,0.12)' : 'var(--bg)',
@@ -1162,7 +1287,7 @@ export const RouteMap = ({
                   </button>
                 ))}
               </div>
-              <button onClick={() => setShowSeamarks(v => !v)}
+              <button onClick={() => setShowSeamarks(v => !v)} aria-pressed={showSeamarks}
                 className="flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all"
                 style={{
                   background: showSeamarks ? 'rgba(0,194,255,0.12)' : 'var(--bg)',
@@ -1201,7 +1326,7 @@ export const RouteMap = ({
             </motion.div>
           )}
         </AnimatePresence>
-        <button onClick={() => setShowLayerPicker(v => !v)} title="Map layers"
+        <button onClick={() => setShowLayerPicker(v => !v)} title="Map layers" aria-label="Map layers and basemap styles" aria-expanded={showLayerPicker}
           className={`w-[34px] h-[34px] rounded-xl border flex items-center justify-center transition-all dashboard-surface-strong ${showLayerPicker ? 'text-white' : ''}`}
           style={{ color: showLayerPicker ? 'var(--accent)' : 'var(--text-secondary)' }}>
           <Layers size={15} />
@@ -1216,14 +1341,20 @@ export const RouteMap = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 8 }}
             transition={{ duration: 0.25 }}
-            className="absolute bottom-24 right-3 z-[1050]"
+            className="absolute bottom-24 z-[1050]" style={{ right: intelPanelOffset, transition: 'right 0.22s ease' }}
           >
             <button
               onClick={() => setShowRiskPanel(v => !v)}
-              title="Open Risk Intelligence Panel"
+              title={hasRiskScore ? 'Open Risk Intelligence Panel' : 'Risk score unavailable — open the panel for details'}
+              aria-label={hasRiskScore
+                ? `Open risk intelligence panel. Risk score ${riskScore} of 100, severity ${riskSeverity}`
+                : 'Open risk intelligence panel. Risk score unavailable'}
+              aria-expanded={showRiskPanel}
               className={`flex items-center gap-2.5 pl-3.5 pr-4 py-2.5 rounded-xl shadow-lg border-2 transition-all hover:shadow-xl ${
                 showRiskPanel
                   ? 'bg-slate-900 border-slate-700 text-white'
+                  : !hasRiskScore || riskSeverity === 'UNKNOWN'
+                  ? 'bg-slate-800 border-slate-600 text-slate-300'
                   : riskSeverity === 'CRITICAL'
                   ? 'bg-red-600 border-red-500 hover:bg-red-700 text-white'
                   : riskSeverity === 'CAUTION'
@@ -1232,17 +1363,17 @@ export const RouteMap = ({
               }`}
             >
               <div className="flex flex-col items-center leading-none">
-                <span className="text-[20px] font-black leading-none">{riskScore}</span>
-                <span className="text-[7px] font-black uppercase tracking-widest opacity-75 mt-0.5">risk</span>
+                <span className="text-[20px] font-black leading-none tabular-nums">{hasRiskScore ? riskScore : '—'}</span>
+                <span className="text-[7px] font-black uppercase tracking-widest opacity-75 mt-0.5">{hasRiskScore ? 'risk' : ''}</span>
               </div>
               <div className="w-px h-8 bg-white/30" />
               <div className="flex flex-col">
                 <div className="flex items-center gap-1">
                   <Radio size={8} className="animate-pulse" />
-                  <span className="text-[9px] font-black uppercase tracking-wider">{riskSeverity}</span>
+                  <span className="text-[9px] font-black uppercase tracking-wider">{hasRiskScore ? riskSeverity : 'NO DATA'}</span>
                 </div>
-                <span className="text-[8px] opacity-70 leading-tight">
-                  {riskZones.length} zone{riskZones.length !== 1 ? 's' : ''} · tap for intel
+                <span className="text-xs leading-tight">
+                  {hasRiskScore ? riskZones.length + (riskZones.length === 1 ? ' zone' : ' zones') : 'View details'}
                 </span>
               </div>
             </button>
@@ -1326,8 +1457,10 @@ export const RouteMap = ({
         style={{ position: 'absolute', inset: 0, height: '100%', width: '100%' }}
         zoomControl={false} dragging attributionControl={false}>
         <CenterMapControl centerCoord={centerMapTo} />
-        <MapFitBounds allRoutes={allRoutes} />
+        <MapFitBounds allRoutes={allRoutes} summaryVisible={summaryVisible} />
         <MapReset resetSignal={resetSignal} />
+        <ResizeWatcher />
+        {!allRoutes.length && recentRoutes?.length > 0 && <SavedCorridors routes={recentRoutes} onLoad={onLoadRecent} />}
         <ZoomControl position="bottomright" />
         {activeIntel?.outlook?.weather?.rows.map(r=><CircleMarker key={r.offset} center={[r.lat,r.lon]} radius={6}
           color={r.warnings.length?'#fb923c':r.covered?'#38bdf8':'#94a3b8'}>
@@ -1337,8 +1470,17 @@ export const RouteMap = ({
           <Popup>{p.name} · {p.distanceKm} km from destination</Popup></CircleMarker>)}
         {track && <><Polyline positions={track.track.map(p=>[p.lat,p.lon])} color="#facc15"/>
           <Marker position={[track.last.lat,track.last.lon]}><Popup>Historical AIS · {track.last.time}</Popup></Marker></>}
-        <LocateMeButton />
-        <TileLayer url={tileUrls[mapType]} attribution='&copy; CARTO' maxZoom={20} />
+        <LocateMeButton offsetRight={showRiskPanel ? 'min(352px, 90vw)' : 0} />
+        <TileLayer
+          key={mapType}
+          url={tileUrls[mapType]}
+          attribution={tileAttribution[mapType]}
+          maxZoom={mapType === 'satellite' || mapType === 'terrain' || mapType === 'dark' ? 19 : 20}
+          eventHandlers={{
+            tileerror: handleTileError,
+            tileload: () => setTilesLoading(false),
+          }}
+        />
         {showSeamarks && (
           <TileLayer url="https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png"
             attribution='&copy; OpenSeaMap' opacity={0.8} maxZoom={18} />

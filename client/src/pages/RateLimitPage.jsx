@@ -1,37 +1,30 @@
-import React from 'react';
-import { ShieldAlert, Clock, ArrowLeft } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Clock } from 'lucide-react';
 
-const RateLimitPage = () => {
+export default function RateLimitPage({ retryAt }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!retryAt || retryAt < 0) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [retryAt]);
+
+  const seconds = Math.max(0, Math.ceil(((retryAt || now) - now) / 1000));
+  const resume = () => {
+    if (window.location.pathname === '/too-many-requests') window.location.replace('/dashboard');
+    else window.location.reload();
+  };
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-6">
-      <div className="max-w-md w-full bg-white rounded-[32px] p-10 shadow-xl border border-slate-100 text-center space-y-6">
-        <div className="bg-amber-50 w-20 h-20 rounded-3xl flex items-center justify-center mx-auto text-amber-500">
-          <ShieldAlert size={40} />
-        </div>
-        
-        <div className="space-y-2">
-          <h1 className="text-3xl font-black text-slate-900">Too many tries</h1>
-          <p className="text-slate-500 leading-relaxed">
-            For your security, we have temporarily blocked authentication attempts from your IP address.
-          </p>
-        </div>
-
-        <div className="bg-slate-50 rounded-2xl p-4 flex items-center justify-center space-x-3 text-slate-600 font-bold">
-          <Clock size={18} />
-          <span>Try again after 15 minutes</span>
-        </div>
-
-        <Link 
-          to="/" 
-          className="flex items-center justify-center space-x-2 text-primary-600 font-bold hover:text-primary-700 transition-colors"
-        >
-          <ArrowLeft size={18} />
-          <span>Back to Home</span>
-        </Link>
-      </div>
-    </div>
+    <main className="min-h-dvh grid place-items-center bg-slate-950 px-6 text-slate-100">
+      <section className="max-w-sm space-y-5 status-panel">
+        <Clock size={28} className="text-cyan-300" />
+        <h1 className="text-2xl font-semibold">Too many requests</h1>
+        <p className="text-slate-300">RouteGuardian temporarily paused requests. {retryAt > 0 ? 'You can retry when the wait ends.' : 'Wait a few minutes before trying again.'}</p>
+        <button className="rg-action disabled:opacity-75" disabled={seconds > 0} onClick={resume}>
+          {seconds ? 'Retry in ' + seconds + 's' : 'Try again'}
+        </button>
+      </section>
+    </main>
   );
-};
-
-export default RateLimitPage;
+}

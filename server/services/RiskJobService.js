@@ -116,7 +116,19 @@ class RiskJobService {
 
   // ─── Cache Helpers ────────────────────────────────────────────────────
 
-  async createJob(origin, destination, mode, routeCoords, distance, duration, ownerId) {
+  createJob(...args) {
+    return require('./routy/gateway').shared('riskJob', args, 0, ()=>this.startJob(...args));
+  }
+
+  async startJob(origin, destination, mode, routeCoords, distance, duration, ownerId) {
+    if(ownerId) {
+      const key = JSON.stringify([origin,destination,mode,routeCoords,distance,duration]);
+      for (const job of this.jobCache.values()) {
+        if(job.ownerId===ownerId && job.status==='processing' && Date.now()-Number(new Date(job.createdAt))<60000 &&
+          JSON.stringify([job.origin,job.destination,job.mode,job.routeCoords,job.distance,job.duration])===key)
+          return {status:job.status,jobId:job.id};
+      }
+    }
     if (!ownerId) throw new Error('Authenticated owner required');
     if (this.jobCache.size >= 512 && [...this.jobCache.values()].every(j => j.status === 'processing')) {
       throw new Error('Risk queue full');
@@ -200,6 +212,9 @@ class RiskJobService {
     const { origin, destination, mode, routeCoords, distance, duration } = job;
     const { outlook, assess } = require('./intelligence/assessment');
     const plan = outlook(routeCoords, duration, mode);
+    const mlStart = Date.now();
+    const analysis = geoRiskService.analyzeRoute(origin, destination, mode || 'road', 150, 0.2, routeCoords)
+      .then(result => ({ result, elapsed: Date.now() - mlStart }), error => ({ error }));
     const jobId = job.id;
     
     const requestStart = Date.now();
@@ -356,9 +371,9 @@ class RiskJobService {
       job.result = { ...intelligence };
       await this.saveJob(job);
       
-      const mlStart = Date.now();
-      geoRiskResult = await geoRiskService.analyzeRoute(origin, destination, mode || "road", 150, 0.2, routeCoords);
-      const mlDuration = Date.now() - mlStart;
+      const { result, elapsed: mlDuration, error } = await analysis;
+      if (error) throw error;
+      geoRiskResult = result;
       
       console.log(`[RISK JOB PROGRESS] jobId=${jobId} level=4 stage=riskScore status=completed duration=${mlDuration}ms`);
     } catch (err) {
@@ -391,7 +406,7 @@ class RiskJobService {
         weatherImpact, filteredEvents: intelligence.events,
         hasCriticalWeather, hasCautionWeather,
         geopoliticalImpact: 'UNKNOWN', operationalRecommendation: 'Review manually',
-        distance, recommendedModeMapped: currentModeMapped,
+        distance, recommendedModeMapped: null,
         topRisks,
         executiveSummary: 'Risk Analysis Unavailable — Partial intelligence from weather and alert sources.',
       });
@@ -475,6 +490,9 @@ class RiskJobService {
         zoneRisk: modeResult?.zone_risk, eventRisk: modeResult?.event_risk,
         generated: false, degraded: missing || !!modeResult?.degraded || geometryMethod !== 'supplied' || !weatherReports.length
       };
+      if (intelligence.provenance.degraded) {
+        intelligence.recommendedMode = intelligence.recommended_mode = 'unavailable';
+      }
       intelligence.riskEngineStatus = missing ? 'UNAVAILABLE' : 'COMPLETED';
       intelligence.alertsCount = Math.max(intelligence.alertsCount, filteredEvents.length);
       intelligence.alerts_count = intelligence.alertsCount;
@@ -485,7 +503,8 @@ class RiskJobService {
       intelligence._meta.engineStatus = intelligence.provenance.degraded ? 'DEGRADED' : 'OK';
       intelligence._meta.pipeline.riskScore = missing ? 'unavailable' : 'completed';
       
-      const recommendedModeMapped = geoRiskResult.recommended_mode === 'sea' ? 'Sea' : geoRiskResult.recommended_mode === 'air' ? 'Air' : 'Road';
+      const recommendedModeMapped = intelligence.provenance.degraded ? null :
+        ({ sea:'Sea', air:'Air', road:'Road' })[geoRiskResult.recommended_mode] || null;
       
       let geopoliticalImpact = missing ? 'UNKNOWN' : 'LOW';
       if (riskScore != null) {
@@ -495,7 +514,7 @@ class RiskJobService {
       }
       
       let operationalRecommendation = intelligence.provenance.degraded ? 'Review manually' : 'Monitor';
-      if (riskScore != null) {
+      if (!intelligence.provenance.degraded && riskScore != null) {
         if (riskScore > 60 || hasCriticalWeather) operationalRecommendation = 'Reroute';
         else if (riskScore > 20 || hasCautionWeather) operationalRecommendation = 'Delay';
       }
@@ -551,8 +570,8 @@ class RiskJobService {
       weatherAssessment: `Weather corridor assessment indicates a ${weatherImpact.toLowerCase()} impact.`,
       operationalImpact: 'Traffic and delay data unavailable.',
       topThreats: topRisks || [],
-      recommendedActions: `Operators should ${(operationalRecommendation || 'proceed').toLowerCase()}.`,
-      alternativeModeAnalysis: `Recommended mode is ${recommendedModeMapped || currentModeMapped}.`,
+      recommendedActions: `Operators should ${(operationalRecommendation || 'review manually').toLowerCase()}.`,
+      alternativeModeAnalysis: recommendedModeMapped ? 'Recommended mode is ' + recommendedModeMapped + '.' : 'No supported mode recommendation. Review manually.',
       operatorDecision: operationalRecommendation.toUpperCase(),
     };
     

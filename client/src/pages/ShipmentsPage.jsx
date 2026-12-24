@@ -8,6 +8,7 @@ import {
   Package, MapPin, Clock, Shield, AlertTriangle, RefreshCw,
   ArrowRight, Activity, Loader2
 } from 'lucide-react';
+import { normalizeTransportMode, modeLabel as sharedModeLabel } from '../lib/transportMode';
 
 const DeleteConfirmationModal = ({ isOpen, onClose, onConfirm, itemName, isDeleting }) => {
   if (!isOpen) return null;
@@ -20,7 +21,7 @@ const DeleteConfirmationModal = ({ isOpen, onClose, onConfirm, itemName, isDelet
           animate={{ opacity: 0.6 }}
           exit={{ opacity: 0 }}
           onClick={isDeleting ? undefined : onClose}
-          className="fixed inset-0 bg-black/80 backdrop-blur-sm"
+          className="fixed inset-0 bg-black/80 "
         />
         {/* Card */}
         <motion.div
@@ -35,7 +36,7 @@ const DeleteConfirmationModal = ({ isOpen, onClose, onConfirm, itemName, isDelet
             </div>
             <div>
               <h3 className="text-lg font-bold">Delete Shipment?</h3>
-              <p className="text-xs text-slate-400 mt-0.5">This action cannot be undone.</p>
+              <p className="text-xs text-slate-300 mt-0.5">This action cannot be undone.</p>
             </div>
           </div>
           <p className="text-sm text-slate-300 mb-6 leading-relaxed">
@@ -64,14 +65,16 @@ const DeleteConfirmationModal = ({ isOpen, onClose, onConfirm, itemName, isDelet
   );
 };
 
-const MODE_ICONS  = { sea: Anchor, ship: Anchor, air: Plane, truck: Truck, road: Truck };
-const MODE_COLORS = { sea: '#00C2FF', ship: '#00C2FF', air: '#00C2FF', truck: '#00C2FF', road: '#00C2FF' };
-const MODE_LABELS = { sea: 'Maritime', ship: 'Maritime', air: 'Air Freight', truck: 'Road', road: 'Road' };
+// Canonical transport modes: 'sea' | 'road' | 'air'. Anything else is
+// "unknown" and must never be rendered as a known mode (especially air).
+const MODE_ICONS  = { sea: Anchor, road: Truck, air: Plane };
+const MODE_COLORS = { sea: '#00C2FF', road: '#00C2FF', air: '#00C2FF' };
 
 const SEV_STYLES = {
   CRITICAL: { bg: 'rgba(239,68,68,0.1)',  color: '#EF4444', border: 'rgba(239,68,68,0.25)' },
   CAUTION:  { bg: 'rgba(245,158,11,0.1)', color: '#F59E0B', border: 'rgba(245,158,11,0.25)' },
   STABLE:   { bg: 'rgba(34,197,94,0.1)',  color: '#22C55E', border: 'rgba(34,197,94,0.25)' },
+  UNKNOWN:  { bg: 'rgba(148,163,184,0.1)', color: '#94A3B8', border: 'rgba(148,163,184,0.25)' },
 };
 
 const timeAgo = (ts) => {
@@ -154,14 +157,15 @@ const ShipmentsPage = () => {
           id: s.id,
           origin: s.origin,
           destination: s.destination,
-          mode: s.mode === 'road' ? 'truck' : s.mode === 'sea' ? 'ship' : 'air',
+          mode: normalizeTransportMode(s.mode) || 'unknown',
           distance: s.distance,
           eta: s.eta,
           riskScore: s.riskScore,
           safetyScore: s.safetyScore,
           routeGeometry: s.routeGeometry,
           timestamp: new Date(s.createdAt).getTime(),
-          severity: s.riskScore >= 68 ? 'CRITICAL' : s.riskScore >= 35 ? 'CAUTION' : 'STABLE',
+          // Never classify a shipment as STABLE when its risk score is missing.
+          severity: s.riskScore == null ? 'UNKNOWN' : s.riskScore >= 68 ? 'CRITICAL' : s.riskScore >= 35 ? 'CAUTION' : 'STABLE',
           cargo: s.cargo,
           priority: s.priority,
           date: s.date,
@@ -212,7 +216,7 @@ const ShipmentsPage = () => {
         sessionStorage.setItem('pendingRoute', JSON.stringify({
           origin: fullShipment.origin,
           destination: fullShipment.destination,
-          mode: fullShipment.mode === 'truck' ? 'road' : fullShipment.mode === 'ship' ? 'sea' : 'air',
+          mode: normalizeTransportMode(fullShipment.mode) || 'unknown',
           distance: fullShipment.distance,
           eta: fullShipment.eta,
           riskScore: fullShipment.riskScore,
@@ -244,7 +248,12 @@ const ShipmentsPage = () => {
   const sortedAndFiltered = useMemo(() => {
     const list = filter === 'all'
       ? [...routes]
-      : routes.filter(r => (r.mode === filter || (filter === 'sea' && r.mode === 'ship')));
+      : routes.filter(r => {
+          const m = normalizeTransportMode(r.mode);
+          // Legacy filter values ('truck') map onto canonical modes ('road').
+          const target = filter === 'truck' ? 'road' : filter;
+          return m === target;
+        });
 
     return list.sort((a, b) => {
       if (sortBy === 'date') {
@@ -266,24 +275,27 @@ const ShipmentsPage = () => {
   const stats = {
     total:    routes.length,
     critical: routes.filter(r => r.severity === 'CRITICAL').length,
-    stable:   routes.filter(r => !r.severity || r.severity === 'STABLE').length,
-    modes:    [...new Set(routes.map(r => r.mode))].length,
+    // Only explicitly STABLE shipments count as stable; shipments with missing
+    // scores are reported separately as unassessed so they are never counted
+    // as safe routes.
+    stable:   routes.filter(r => r.severity === 'STABLE').length,
+    unknown:  routes.filter(r => !r.severity || r.severity === 'UNKNOWN').length,
   };
 
   return (
-    <div className="dashboard-shell h-full flex flex-col text-white">
+    <div className="shipment-list h-full min-w-0 flex flex-col text-white">
 
       {/* Page header */}
       <div className="flex-shrink-0 px-4 sm:px-6 pt-4 sm:pt-6 pb-4">
-        <div className="flex items-start justify-between mb-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
           <div>
-            <p className="text-[10px] font-black uppercase tracking-[0.28em] text-cyan-300 mb-1">Shipment archive</p>
+            <p className="text-xs font-black uppercase tracking-[0.28em] text-cyan-300 mb-1">Shipment archive</p>
             <h1 className="text-2xl sm:text-3xl font-black text-white">Shipments</h1>
-            <p className="text-sm mt-0.5 text-slate-400">
+            <p className="text-sm mt-0.5 text-slate-300">
               Your route history — click any shipment to reload it on the map
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap justify-end">
             <button
               onClick={handleRefresh}
               className="rg-btn-secondary flex items-center gap-1.5 px-3 py-2 text-xs"
@@ -305,22 +317,22 @@ const ShipmentsPage = () => {
 
         {/* Stats row */}
         {routes.length > 0 && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+          <div className="archive-totals">
             {[
-              { label: 'Total Routes', value: stats.total,    Icon: Package,       color: '#3B82F6' },
-              { label: 'Critical Risk', value: stats.critical, Icon: AlertTriangle, color: '#EF4444' },
-              { label: 'Stable Routes', value: stats.stable,   Icon: Shield,        color: '#22C55E' },
-              { label: 'Modes Used',   value: stats.modes,    Icon: Activity,      color: '#A78BFA' },
+              { label: 'Total', value: stats.total,    Icon: Package,       color: '#3B82F6' },
+              { label: 'Critical', value: stats.critical, Icon: AlertTriangle, color: '#EF4444' },
+              { label: 'Stable', value: stats.stable,   Icon: Shield,        color: '#22C55E' },
+              { label: 'Unassessed',     value: stats.unknown,  Icon: Activity,      color: '#94A3B8' },
             ].map(({ label, value, Icon, color }) => (
               <div
                 key={label}
-                className="dashboard-surface rounded-[1.5rem] px-4 py-3"
+                className="archive-count"
               >
                 <div className="flex items-center justify-between mb-2">
                   <Icon size={14} style={{ color }} />
                 </div>
                 <p className="text-2xl font-black" style={{ color }}>{value}</p>
-                <p className="text-[11px] mt-0.5" style={{ color: '#6B7280' }}>{label}</p>
+                <p className="text-sm mt-0.5" style={{ color: '#c1cddc' }}>{label}</p>
               </div>
             ))}
           </div>
@@ -334,7 +346,7 @@ const ShipmentsPage = () => {
                 { value: 'all',   label: 'All' },
                 { value: 'sea',   label: 'Maritime' },
                 { value: 'air',   label: 'Air' },
-                { value: 'truck', label: 'Road' },
+                { value: 'road',  label: 'Road' },
               ].map(({ value, label }) => (
                 <button
                   key={value}
@@ -347,14 +359,14 @@ const ShipmentsPage = () => {
                   }}
                 >
                   {label}
-                  {value === 'all' && <span className="ml-1.5 opacity-70">{routes.length}</span>}
+                  {value === 'all' && <span className="ml-2 opacity-70 tabular-nums">{routes.length}</span>}
                 </button>
               ))}
             </div>
 
             {/* Sort Dropdown */}
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-400">Sort by:</span>
+              <span className="text-xs font-bold text-slate-300">Sort by:</span>
               <div className="relative">
                 <select
                   value={sortBy}
@@ -379,7 +391,7 @@ const ShipmentsPage = () => {
       </div>
 
       {/* Main content */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pb-6">
+      <div className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-6 pb-6">
         {sortedAndFiltered.length === 0 ? (
           /* Empty state */
           <motion.div
@@ -395,7 +407,7 @@ const ShipmentsPage = () => {
             <p className="text-base font-bold mb-1 text-slate-300">
               {routes.length === 0 ? 'No shipments yet' : 'No shipments match this filter'}
             </p>
-            <p className="text-sm text-center max-w-xs text-slate-500">
+            <p className="text-sm text-center max-w-xs text-slate-300">
               {routes.length === 0
                 ? 'Plan a route from the Dashboard or Routes Map and it will appear here automatically.'
                 : 'Try a different filter to see more routes.'}
@@ -410,10 +422,78 @@ const ShipmentsPage = () => {
             )}
           </motion.div>
         ) : (
-          /* Shipment table */
-          <div className="overflow-x-auto rounded-[24px] border border-slate-800/80 bg-slate-950/40 backdrop-blur-md">
+          <>
+            {/* Mobile: responsive shipment cards (the wide table is replaced
+                below md so nothing overflows a 390px viewport) */}
+            <div className="md:hidden space-y-3">
+              {sortedAndFiltered.map((r, idx) => {
+                const ModeIcon  = MODE_ICONS[r.mode] || Anchor;
+                const modeColor = MODE_COLORS[r.mode] || '#94A3B8';
+                const sev      = r.severity || 'UNKNOWN';
+                const sevStyle = SEV_STYLES[sev] || SEV_STYLES.UNKNOWN;
+                return (
+                  <div key={`shipment-card-${r.id || idx}`} className="rounded-2xl border border-slate-800/80 bg-slate-950 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-extrabold text-white break-words leading-snug">{r.origin?.split(',')[0] || 'Unknown'}</p>
+                        <p className="text-xs text-slate-300 flex items-center gap-1 mt-1 min-w-0">
+                          <ArrowRight size={11} className="flex-shrink-0" />
+                          <span className="break-words">{r.destination?.split(',')[0] || 'Unknown'}</span>
+                        </p>
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-black flex-shrink-0"
+                        style={{ background: `${modeColor}14`, color: modeColor }}>
+                        <ModeIcon size={11} /> {sharedModeLabel(r.mode)}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 mt-3 text-xs">
+                      <div>
+                        <span className="text-slate-300 block text-xs font-bold uppercase tracking-wider">Risk</span>
+                        <span className="font-black tabular-nums" style={{ color: sevStyle.color }}>{r.riskScore != null ? r.riskScore : '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-300 block text-xs font-bold uppercase tracking-wider">Safety</span>
+                        <span className="font-black tabular-nums text-slate-200">{r.safetyScore != null ? r.safetyScore : '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-300 block text-xs font-bold uppercase tracking-wider">Distance</span>
+                        <span className="font-bold text-slate-300 tabular-nums">{formatDistance(r.distance)}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-300 block text-xs font-bold uppercase tracking-wider">Duration</span>
+                        <span className="font-bold text-slate-300 tabular-nums">{formatDuration(r.eta, r.mode)}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-slate-800/60">
+                      <span className="text-xs text-slate-300 font-semibold min-w-0 truncate">{formatDate(r.timestamp)} · {timeAgo(r.timestamp)}</span>
+                      <div className="flex items-center gap-2 flex-shrink-0">
+                        <button
+                          onClick={() => handleOpenRoute(r)}
+                          disabled={loadingRouteId !== null}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition-colors disabled:opacity-50 min-h-[36px]"
+                          aria-label={`Load shipment ${r.origin?.split(',')[0] || ''} to ${r.destination?.split(',')[0] || ''} on map`}
+                        >
+                          {loadingRouteId === r.id ? <Loader2 size={12} className="animate-spin" /> : <MapPin size={12} />}
+                          Load on Map
+                        </button>
+                        <button
+                          onClick={() => { setShipmentToDelete(r); setDeleteModalOpen(true); }}
+                          className="p-2 rounded-lg border border-red-500/20 bg-red-500/5 text-red-400 hover:bg-red-500/15 transition-colors min-w-[36px] min-h-[36px] flex items-center justify-center"
+                          aria-label="Delete shipment"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop / tablet: full table */}
+            <div className="hidden md:block overflow-x-auto rounded-[24px] border border-slate-800/80 bg-slate-950 ">
             <table className="w-full border-collapse text-left text-sm text-slate-350">
-              <thead className="bg-slate-950/90 text-[10px] font-black uppercase tracking-wider text-slate-400 border-b border-slate-800">
+              <thead className="bg-slate-950/90 text-xs font-black uppercase tracking-wider text-slate-300 border-b border-slate-800">
                 <tr>
                   <th scope="col" className="px-6 py-4">Origin & Destination</th>
                   <th scope="col" className="px-6 py-4">Mode</th>
@@ -428,10 +508,10 @@ const ShipmentsPage = () => {
               <tbody className="divide-y divide-slate-800/40">
                 {sortedAndFiltered.map((r, idx) => {
                   const ModeIcon   = MODE_ICONS[r.mode]   || Anchor;
-                  const modeColor  = MODE_COLORS[r.mode]  || '#3B82F6';
-                  const modeLabel  = MODE_LABELS[r.mode]  || r.mode;
-                  const sev        = r.severity || 'STABLE';
-                  const sevStyle   = SEV_STYLES[sev] || SEV_STYLES.STABLE;
+                  const modeColor  = MODE_COLORS[r.mode]  || '#94A3B8';
+                  const modeText   = sharedModeLabel(r.mode);
+                  const sev        = r.severity || 'UNKNOWN';
+                  const sevStyle   = SEV_STYLES[sev] || SEV_STYLES.UNKNOWN;
 
                   return (
                     <tr
@@ -444,11 +524,11 @@ const ShipmentsPage = () => {
                         <div className="flex flex-col gap-1 max-w-[280px]">
                           <div className="flex items-center gap-1.5 text-white font-extrabold text-xs sm:text-sm">
                             <span className="truncate" title={r.origin}>{r.origin?.split(',')[0] || 'Unknown'}</span>
-                            <ArrowRight size={12} className="text-slate-500 flex-shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                            <ArrowRight size={12} className="text-slate-300 flex-shrink-0 group-hover:translate-x-0.5 transition-transform" />
                             <span className="truncate" title={r.destination}>{r.destination?.split(',')[0] || 'Unknown'}</span>
                           </div>
                           {r.cargo && (
-                            <span className="text-[10px] text-slate-500 font-bold truncate">{r.cargo}</span>
+                            <span className="text-xs text-slate-300 font-bold truncate">{r.cargo}</span>
                           )}
                         </div>
                       </td>
@@ -462,7 +542,7 @@ const ShipmentsPage = () => {
                           >
                             <ModeIcon size={13} style={{ color: modeColor }} />
                           </div>
-                          <span className="text-xs font-bold text-slate-300">{modeLabel}</span>
+                          <span className="text-xs font-bold text-slate-300">{modeText}</span>
                         </div>
                       </td>
 
@@ -470,15 +550,17 @@ const ShipmentsPage = () => {
                       <td className="px-6 py-4.5 whitespace-nowrap">
                         <div className="flex flex-col">
                           <span className="text-xs font-bold text-slate-300">{formatDate(r.timestamp)}</span>
-                          <span className="text-[10px] text-slate-500 font-semibold mt-0.5">{timeAgo(r.timestamp)}</span>
+                          <span className="text-xs text-slate-300 font-semibold mt-0.5">{timeAgo(r.timestamp)}</span>
                         </div>
                       </td>
 
                       {/* Risk Score */}
                       <td className="px-6 py-4.5 text-center whitespace-nowrap">
                         <span
-                          className="inline-flex items-center justify-center px-2 py-0.5 rounded-lg text-xs font-black"
-                          style={{ background: sevStyle.bg, color: sevStyle.color, border: `1px solid ${sevStyle.border}` }}
+                          className="inline-flex items-center justify-center px-2 py-0.5 rounded-lg text-xs font-black tabular-nums"
+                          style={r.riskScore != null
+                            ? { background: sevStyle.bg, color: sevStyle.color, border: `1px solid ${sevStyle.border}` }
+                            : { background: SEV_STYLES.UNKNOWN.bg, color: SEV_STYLES.UNKNOWN.color, border: `1px solid ${SEV_STYLES.UNKNOWN.border}` }}
                         >
                           {r.riskScore != null ? r.riskScore : '—'}
                         </span>
@@ -487,7 +569,10 @@ const ShipmentsPage = () => {
                       {/* Safety Score */}
                       <td className="px-6 py-4.5 text-center whitespace-nowrap">
                         <span
-                          className="inline-flex items-center justify-center px-2 py-0.5 rounded-lg text-xs font-black text-emerald-400 bg-emerald-500/10 border border-emerald-500/20"
+                          className="inline-flex items-center justify-center px-2 py-0.5 rounded-lg text-xs font-black tabular-nums"
+                          style={r.safetyScore != null
+                            ? { background: 'rgba(34,197,94,0.1)', color: '#34D399', border: '1px solid rgba(34,197,94,0.2)' }
+                            : { background: SEV_STYLES.UNKNOWN.bg, color: SEV_STYLES.UNKNOWN.color, border: `1px solid ${SEV_STYLES.UNKNOWN.border}` }}
                         >
                           {r.safetyScore != null ? r.safetyScore : '—'}
                         </span>
@@ -535,7 +620,8 @@ const ShipmentsPage = () => {
                 })}
               </tbody>
             </table>
-          </div>
+            </div>
+          </>
         )}
       </div>
 

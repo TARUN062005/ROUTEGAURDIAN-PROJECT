@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster, toast } from 'react-hot-toast';
 import axios from 'axios';
+import API_BASE from './lib/apiBase';
 
 // Pages
 const LandingPage = lazy(() => import('./pages/LandingPage'));
@@ -33,7 +34,7 @@ function App() {
       }, 1500);
 
       try {
-        const backendUrl = import.meta.env.VITE_BACKEND_URL || '';
+        const backendUrl = API_BASE;
         await axios.get(`${backendUrl}/health`, { timeout: 15000 });
         sessionStorage.setItem('app_warmed_up', 'true');
       } catch (err) {

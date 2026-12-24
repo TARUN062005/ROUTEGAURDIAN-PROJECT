@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import axios from 'axios';
+import API_BASE from '../lib/apiBase';
 
-const base = (import.meta.env.VITE_BACKEND_URL || '') + '/api/ai/intelligence/';
+const base = API_BASE + '/api/ai/intelligence/';
 const pct = v => v == null ? 'unknown' : Math.round(100*v)+'%';
 
 export default function Outlook({intel,setTrack}) {

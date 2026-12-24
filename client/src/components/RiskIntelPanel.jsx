@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Shield, Newspaper, CloudRain, ArrowRight, ExternalLink, TrendingUp, ChevronDown, ChevronUp, Radio, Zap, AlertTriangle, Anchor, Info, Bot } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { Link } from 'react-router-dom';
 import { getFallbackImage } from '../lib/imageUtils';
 
 const SEV = {
@@ -10,6 +11,9 @@ const SEV = {
   CAUTION:  { label: 'CAUTION',  color: '#f59e0b', bg: 'rgba(245,158,11,0.12)', border: 'rgba(245,158,11,0.25)', dotCls: 'bg-amber-500'   },
   LOW:      { label: 'LOW',      color: '#22c55e', bg: 'rgba(34,197,94,0.12)',  border: 'rgba(34,197,94,0.25)',  dotCls: 'bg-emerald-500' },
   STABLE:   { label: 'STABLE',   color: '#22c55e', bg: 'rgba(34,197,94,0.12)',  border: 'rgba(34,197,94,0.25)',  dotCls: 'bg-emerald-500' },
+  // Neutral states — missing evidence must never render as "safe/green".
+  UNKNOWN:     { label: 'UNKNOWN',     color: '#94a3b8', bg: 'rgba(148,163,184,0.10)', border: 'rgba(148,163,184,0.25)', dotCls: 'bg-slate-400' },
+  UNAVAILABLE: { label: 'UNAVAILABLE', color: '#94a3b8', bg: 'rgba(148,163,184,0.10)', border: 'rgba(148,163,184,0.25)', dotCls: 'bg-slate-400' },
 };
 
 const TYPE_ICON = { conflict: '⚔️', piracy: '🏴‍☠️', dispute: '🚩', weather: '🌩️' };
@@ -101,12 +105,26 @@ export const RiskIntelPanel = ({
 
   const intel      = intelligence || {};
   const riskScore  = intel.riskScore ?? null;
-  const severity   = intel.severity    ?? 'STABLE';
+  // Missing severity is UNKNOWN — never default to STABLE (green = safe).
+  const severity   = intel.severity    ?? 'UNKNOWN';
   const riskZones  = intel.riskZones   ?? [];
   const newsFeed   = intel.newsFeed || intel.events || [];
   const waypoints  = intel.waypointReports ?? [];
   const weatherBad = waypoints.filter(w => w.code >= 61);
-  const cfg        = SEV[severity] || SEV.STABLE;
+  const cfg        = SEV[severity] || SEV.UNKNOWN;
+
+  // Evidence state machine — drives every "clear/unavailable" message so the
+  // panel can never claim a route is clear without a completed analysis.
+  const hasCompletedAnalysis =
+    !intel.loading && !intel.error &&
+    (riskScore != null || intel.analyzedAt || intel.analyzed_at ||
+     intel.lastScanned || intel.provenance ||
+     (intel.zoneIntersections?.length ?? 0) > 0);
+  const evidenceState = intel.loading ? 'loading'
+    : intel.error ? 'error'
+    : !hasCompletedAnalysis ? 'unavailable'
+    : intel.degraded ? 'limited'
+    : 'complete';
   const routeAlerts = riskZones.length > 0 ? riskZones : allRoutes.flatMap(r => r.intelligence?.riskZones || []);
   const visibleRoutes = selectedRoutes.length > 0 ? selectedRoutes : allRoutes.slice(0, 3);
 
@@ -130,9 +148,9 @@ export const RiskIntelPanel = ({
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: '100%', opacity: 0 }}
             transition={{ type: 'spring', stiffness: 290, damping: 30 }}
-            className="absolute right-0 top-0 bottom-0 z-[4010] flex flex-col overflow-hidden text-white"
+            className="rg-intel absolute right-0 top-0 bottom-0 z-[4010] flex flex-col overflow-hidden text-white"
             style={{
-              width: 340,
+              width: 'min(390px, 100%)', maxHeight: '100%', overflowY: 'auto',
               background: 'var(--surface)',
               borderLeft: '1px solid var(--border)',
               boxShadow: '-8px 0 40px rgba(0,0,0,0.35)',
@@ -150,7 +168,7 @@ export const RiskIntelPanel = ({
                   Route Intelligence
                 </span>
               </div>
-              <button onClick={onClose} className="p-1 transition-colors" style={{ color: 'var(--text-muted)' }}
+              <button onClick={onClose} aria-label="Close route intelligence" className="p-1 transition-colors" style={{ color: 'var(--text-muted)' }}
                 onMouseEnter={e => e.currentTarget.style.color = 'var(--text-primary)'}
                 onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}>
                 <X size={14} />
@@ -186,9 +204,9 @@ export const RiskIntelPanel = ({
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: '100%', opacity: 0 }}
             transition={{ type: 'spring', stiffness: 290, damping: 30 }}
-            className="absolute right-0 top-0 bottom-0 z-[4010] flex flex-col overflow-hidden text-white"
+            className="rg-intel absolute right-0 top-0 bottom-0 z-[4010] flex flex-col overflow-hidden text-white"
             style={{
-              width: 340,
+              width: 'min(390px, 100%)', maxHeight: '100%', overflowY: 'auto',
               background: 'var(--surface)',
               borderLeft: '1px solid var(--border)',
               boxShadow: '-8px 0 40px rgba(0,0,0,0.35)',
@@ -206,7 +224,7 @@ export const RiskIntelPanel = ({
                   Route Intelligence
                 </span>
               </div>
-              <button onClick={onClose} className="p-1 transition-colors" style={{ color: 'var(--text-muted)' }}
+              <button onClick={onClose} aria-label="Close route intelligence" className="p-1 transition-colors" style={{ color: 'var(--text-muted)' }}
                 onMouseEnter={e => e.currentTarget.style.color = 'var(--text-primary)'}
                 onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}>
                 <X size={14} />
@@ -250,9 +268,9 @@ export const RiskIntelPanel = ({
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: '100%', opacity: 0 }}
           transition={{ type: 'spring', stiffness: 290, damping: 30 }}
-          className="absolute right-0 top-0 bottom-0 z-[4010] flex flex-col overflow-hidden"
+          className="rg-intel absolute right-0 top-0 bottom-0 z-[4010] flex flex-col overflow-hidden"
           style={{
-            width: 340,
+            width: 'min(390px, 100%)', maxHeight: '100%', overflowY: 'auto',
             background: 'var(--surface)',
             borderLeft: '1px solid var(--border)',
             boxShadow: '-8px 0 40px rgba(0,0,0,0.35)',
@@ -269,7 +287,7 @@ export const RiskIntelPanel = ({
                 Route Intelligence
               </span>
             </div>
-            <button onClick={onClose} className="p-1 transition-colors" style={{ color: 'var(--text-muted)' }}
+            <button onClick={onClose} aria-label="Close route intelligence" className="p-1 transition-colors" style={{ color: 'var(--text-muted)' }}
               onMouseEnter={e => e.currentTarget.style.color = 'var(--text-primary)'}
               onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}>
               <X size={14} />
@@ -305,35 +323,51 @@ export const RiskIntelPanel = ({
           {/* Risk gauge + summary */}
           <div className="px-4 py-4 flex-shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
             <div className="flex items-center gap-4">
-              {riskScore == null ? <strong>Risk unavailable</strong> : <RiskGauge score={riskScore} severity={severity} />}
-              <small>{intel.provenance?.cached ? 'CACHED · ' : ''}{intel.degraded ? 'Limited evidence · ' : ''}
-                {intel.provenance?.geometryMethod === 'supplied' ? 'Displayed geometry' : 'Estimated or independent corridor'} · Traffic unavailable</small>
+              {riskScore == null ? (
+                <div className="flex-shrink-0 flex flex-col items-center justify-center rounded-full border-2 border-dashed"
+                  style={{ width: 92, height: 92, borderColor: 'rgba(148,163,184,0.35)', color: '#94a3b8' }}
+                  role="img" aria-label="Risk score unavailable">
+                  <span className="text-xl font-black leading-none">—</span>
+                  <span className="text-[7px] font-black uppercase tracking-widest mt-1">No score</span>
+                </div>
+              ) : (
+                <RiskGauge score={riskScore} severity={severity} />
+              )}
               <div className="flex-1 min-w-0">
                 <p className="text-[9px] font-black uppercase tracking-widest mb-1" style={{ color: 'var(--text-muted)' }}>
                   Threat Assessment
                 </p>
                 <p className="text-[12px] font-bold leading-snug line-clamp-4" style={{ color: 'var(--text-primary)' }}>
-                  {intel.summary || 'Route corridor assessed. No significant threats detected.'}
+                  {intel.summary || (evidenceState === 'complete'
+                    ? 'Route corridor assessed. No significant threats detected.'
+                    : evidenceState === 'limited'
+                    ? 'Analysis completed with limited evidence — results may be incomplete.'
+                    : 'No completed risk analysis is available for this route.')}
                 </p>
                 <div className="flex items-center gap-1.5 mt-2">
                   <Radio size={9} className="animate-pulse flex-shrink-0" style={{ color: cfg.color }} />
                   <span className="text-[9px] font-black uppercase tracking-wider" style={{ color: cfg.color }}>
                     {routeAlerts.length > 0
                       ? `${routeAlerts.length} threat zone${routeAlerts.length !== 1 ? 's' : ''} on corridor`
-                      : 'No active threat zones detected'}
+                      : evidenceState === 'complete' ? 'No matching incidents in latest analysis'
+                      : evidenceState === 'limited' ? 'Threat scan limited — partial coverage'
+                      : 'Threat scan unavailable'}
                   </span>
                 </div>
                 <p className="mt-2 text-[9px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  For clear risk analysis, open the Risk Alert page.
+                  For a full breakdown, open{' '}
+                  <Link to="/notifications" className="underline" style={{ color: 'var(--accent)' }}>Risk Alerts</Link>.
                 </p>
               </div>
             </div>
           </div>
 
+              <small className="block px-4 py-2 text-xs text-slate-400">{intel.provenance?.cached ? 'CACHED · ' : ''}{intel.degraded ? 'Limited evidence · ' : ''}
+                {intel.provenance?.geometryMethod === 'supplied' ? 'Displayed geometry' : 'Estimated or independent corridor'} · Traffic unavailable</small>
           {/* Tabs */}
-          <div className="flex flex-shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
+          <div className="flex flex-shrink-0" role="tablist" style={{ borderBottom: '1px solid var(--border)' }}>
             {tabs.map(t => (
-              <button key={t.id} onClick={() => setTab(t.id)}
+              <button key={t.id} onClick={() => setTab(t.id)} role="tab" aria-selected={tab === t.id}
                 className="flex-1 py-2.5 text-[10px] font-black uppercase tracking-wider transition-all border-b-2"
                 style={tab === t.id
                   ? { borderColor: cfg.color, color: cfg.color }
@@ -351,7 +385,7 @@ export const RiskIntelPanel = ({
               <div className="p-3 space-y-2">
                 {routeAlerts.length > 0 ? (
                   routeAlerts.map((zone, i) => <ThreatZoneRow key={i} zone={zone} />)
-                ) : (
+                ) : evidenceState === 'complete' ? (
                   <div className="flex flex-col items-center justify-center py-12 text-center px-4">
                     <div className="w-14 h-14 rounded-2xl flex items-center justify-center mb-3"
                       style={{ background: 'rgba(34,197,94,0.1)' }}>
@@ -359,8 +393,35 @@ export const RiskIntelPanel = ({
                     </div>
                     <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Corridor Clear</p>
                     <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                      No known active threat zones were detected along this route corridor.
+                      No matching incidents were found along this corridor in the latest completed analysis.
                     </p>
+                  </div>
+                ) : evidenceState === 'limited' ? (
+                  <div className="flex flex-col items-center justify-center py-12 text-center px-4">
+                    <div className="w-14 h-14 rounded-2xl flex items-center justify-center mb-3"
+                      style={{ background: 'rgba(245,158,11,0.1)' }}>
+                      <AlertTriangle size={26} style={{ color: '#F59E0B' }} />
+                    </div>
+                    <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Limited Evidence</p>
+                    <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                      The analysis completed with partial coverage. No threat zones matched, but the result may be incomplete.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center py-12 text-center px-4">
+                    <div className="w-14 h-14 rounded-2xl flex items-center justify-center mb-3"
+                      style={{ background: 'rgba(148,163,184,0.1)' }}>
+                      <Info size={26} style={{ color: '#94A3B8' }} />
+                    </div>
+                    <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Evidence Unavailable</p>
+                    <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                      No completed risk analysis backs this route yet, so threat status cannot be determined. This is not the same as a clear corridor.
+                    </p>
+                    <Link to="/notifications"
+                      className="mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider"
+                      style={{ background: 'rgba(0,194,255,0.12)', color: 'var(--accent)' }}>
+                      Open Risk Alerts <ArrowRight size={10} />
+                    </Link>
                   </div>
                 )}
                 {visibleRoutes.length > 0 && (
@@ -497,10 +558,10 @@ export const RiskIntelPanel = ({
                 )}
                 <div className="mt-3 px-1">
                   <p className="text-[9px] font-black uppercase tracking-wider mb-2" style={{ color: 'var(--text-muted)' }}>
-                    Risk Alert Page
+                    Risk Alerts
                   </p>
                   <p className="text-[10px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                    Use the risk alert page for clear risk analysis and route-by-route breakdowns.
+                    Use the <Link to="/notifications" className="underline" style={{ color: 'var(--accent)' }}>Risk Alerts</Link> page for the full analysis and route-by-route breakdowns.
                   </p>
                 </div>
               </div>
@@ -575,7 +636,7 @@ export const RiskIntelPanel = ({
                       </div>
                     ))}
                   </div>
-                ) : (
+                ) : evidenceState === 'complete' || evidenceState === 'limited' ? (
                   <div className="flex flex-col items-center justify-center py-12 text-center px-4">
                     <div className="w-14 h-14 rounded-2xl flex items-center justify-center mb-3"
                       style={{ background: 'rgba(34,197,94,0.1)' }}>
@@ -584,6 +645,17 @@ export const RiskIntelPanel = ({
                     <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Weather Clear</p>
                     <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
                       No significant weather hazards detected along this corridor.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center py-12 text-center px-4">
+                    <div className="w-14 h-14 rounded-2xl flex items-center justify-center mb-3"
+                      style={{ background: 'rgba(148,163,184,0.1)' }}>
+                      <Info size={26} style={{ color: '#94A3B8' }} />
+                    </div>
+                    <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Weather Data Unavailable</p>
+                    <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                      No weather checkpoints were returned for this route, so conditions cannot be assessed.
                     </p>
                   </div>
                 )}
@@ -630,9 +702,9 @@ export const RiskIntelPanel = ({
               <Info size={9} style={{ color: 'var(--text-muted)' }} />
               <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
                 Scanned:{' '}
-                {intel.lastScanned
-                  ? new Date(intel.lastScanned).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-                  : '—'}
+                {(intel.lastScanned || intel.analyzedAt || intel.analyzed_at)
+                  ? new Date(intel.lastScanned || intel.analyzedAt || intel.analyzed_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+                  : 'Not recorded'}
                 {' '}· Open-Meteo + NewsData.io
               </span>
             </div>

@@ -8,8 +8,9 @@ import {
   FileText, MapPin, Filter, Calendar
 } from "lucide-react";
 import { getFallbackImage } from "../lib/imageUtils";
+import API_BASE from "../lib/apiBase";
 
-const BASE_URL = import.meta.env.VITE_BACKEND_URL || "";
+const BASE_URL = API_BASE;
 
 const SEV_CONFIG = {
   CRITICAL: { icon: ShieldAlert,  color: "#FF5C7A", bg: "rgba(255,92,122,0.12)", border: "rgba(255,92,122,0.3)" },
@@ -205,7 +206,7 @@ const NotificationsPage = () => {
             </p>
             <h1 className="text-3xl font-black tracking-tight text-white">Global Risk Alerts</h1>
             <p className="text-sm mt-1 text-[#9AA7B5]">
-              Real-time global logistics threats aggregated from the live GEO_RISK_ENGINE feed.
+              Reports from the global feed. Individual routes use a separate corridor analysis.
             </p>
           </div>
           <button
@@ -218,20 +219,11 @@ const NotificationsPage = () => {
         </div>
 
         {/* SECTION 1: Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[
-            { label: "Total Incidents", value: stats.total, color: "#9AA7B5", bg: "#101826", border: "border-white/5", glow: "hover:shadow-[0_0_15px_rgba(154,167,181,0.05)]" },
-            { label: "Critical Severity", value: stats.critical, color: "#FF5C7A", bg: "#101826", border: "border-red-500/10", glow: "hover:shadow-[0_0_15px_rgba(255,92,122,0.1)]" },
-            { label: "High Severity", value: stats.high, color: "#FF9F43", bg: "#101826", border: "border-orange-500/10", glow: "hover:shadow-[0_0_15px_rgba(255,159,67,0.1)]" },
-            { label: "Moderate Severity", value: stats.moderate, color: "#00C2FF", bg: "#101826", border: "border-cyan-500/10", glow: "hover:shadow-[0_0_15px_rgba(0,194,255,0.1)]" },
-          ].map(({ label, value, color, bg, border, glow }) => (
-            <div
-              key={label}
-              className={`p-5 rounded-2xl border ${bg} ${border} transition-all duration-300 ${glow} flex flex-col justify-between h-28`}
-            >
-              <span className="text-xs font-bold text-[#9AA7B5]">{label}</span>
-              <span className="text-3xl font-black tracking-tight" style={{ color }}>{value}</span>
-            </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-300">
+          <strong>{stats.total} reports</strong>
+          {stats.total > 0 && ['critical','high','moderate'].map(level => (
+            <button key={level} type="button" onClick={() => setSelectedSeverity(level)}
+              className="capitalize hover:underline">{level} · {stats[level]}</button>
           ))}
         </div>
 
@@ -244,7 +236,7 @@ const NotificationsPage = () => {
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#7C8A99]" size={15} />
               <input
                 type="text"
-                placeholder="Search incidents by location, title, or source..."
+                aria-label="Search incidents" placeholder="Location, title or source"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 bg-[#0B1220] border border-white/5 rounded-xl text-sm font-medium text-white placeholder-[#7C8A99] focus:outline-none focus:border-[#00C2FF] focus:ring-1 focus:ring-[#00C2FF]/20 transition-all duration-200"
@@ -252,7 +244,7 @@ const NotificationsPage = () => {
             </div>
 
             {/* Filter Dropdowns & Severity buttons */}
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               
               {/* Category Dropdown */}
               <div className="relative flex items-center">
@@ -287,12 +279,12 @@ const NotificationsPage = () => {
               </div>
 
               {/* Severity Quick Toggles */}
-              <div className="flex bg-[#0B1220] border border-white/5 rounded-xl p-1">
+              <div className="flex flex-wrap gap-1 bg-[#0B1220] border border-white/5 rounded-xl p-1">
                 {["all", "CRITICAL", "HIGH", "MODERATE", "LOW"].map((s) => (
                   <button
                     key={s}
                     onClick={() => setSelectedSeverity(s)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all capitalize cursor-pointer"
+                    className="px-2 py-2 rounded-lg text-xs font-bold transition-all capitalize cursor-pointer"
                     style={{
                       background: selectedSeverity === s ? "#101826" : "transparent",
                       color: selectedSeverity === s ? "#00C2FF" : "#9AA7B5",
@@ -344,14 +336,14 @@ const NotificationsPage = () => {
             ))}
           </div>
         ) : filteredAlerts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-24 bg-[#101826] border border-white/5 rounded-2xl space-y-4">
+          <div className="flex flex-col items-center justify-center py-10 bg-[#101826] border border-white/5 rounded-2xl space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center text-[#9AA7B5]">
               <Bell size={24} />
             </div>
             <div className="text-center">
-              <h3 className="text-base font-bold text-white">No Threat Vectors Found</h3>
+              <h3 className="text-base font-bold text-white">{alerts.length ? 'No matches' : 'No reports available'}</h3>
               <p className="text-xs text-[#9AA7B5] mt-1">
-                No alerts matched your current search and filter parameters.
+                {alerts.length ? 'Change your search or clear a filter.' : 'An empty feed does not confirm safe conditions. Try refreshing.'}
               </p>
             </div>
           </div>

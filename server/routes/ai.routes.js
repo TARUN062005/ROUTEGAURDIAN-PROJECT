@@ -15,7 +15,9 @@ router.get('/intelligence/vessel/:mmsi', async (req,res,next) => {
 });
 router.post('/route/optimize', aiRouteController.optimizeRoute);
 router.post('/intent', aiAgentController.processAIIntent);
-router.post('/agent/chat', aiAgentController.agentChat);
+const transport = require('../services/routy/transport');
+router.get('/agent/diagnostics',transport.dashboard);
+router.post('/agent/chat', transport.stream(aiAgentController.agentChat));
 router.get('/agent/state', aiAgentController.getAgentState);
 router.post('/agent/state', aiAgentController.saveAgentState);
 router.get('/directions', aiRouteController.getDirections);

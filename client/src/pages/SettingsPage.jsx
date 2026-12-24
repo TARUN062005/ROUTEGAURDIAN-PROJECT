@@ -10,8 +10,9 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
+import API_BASE from '../lib/apiBase';
 
-const BASE_URL = import.meta.env.VITE_BACKEND_URL || '';
+const BASE_URL = API_BASE;
 
 const SECTIONS = [
   { id: 'appearance', label: 'Appearance', Icon: Palette },
@@ -238,20 +239,18 @@ const SettingsPage = () => {
   return (
     <div className="min-h-full py-8 px-4 sm:px-6 lg:px-8 bg-[#081120] text-[#F3F6FA] flex justify-center items-start">
       <div className="w-full max-w-4xl space-y-8">
-        
+
         {/* Title Header */}
         <div className="border-b border-white/5 pb-6">
-          <p className="text-[10px] font-black uppercase tracking-[0.28em] text-[#00C2FF] mb-1">
+          <p className="text-xs font-black uppercase tracking-[0.28em] text-[#00C2FF] mb-1">
             System Settings
           </p>
           <h1 className="text-3xl font-black tracking-tight text-white">Settings</h1>
-          <p className="text-sm mt-1 text-[#9AA7B5]">
-            Manage profile details, security settings, 2FA credentials, and system visual configurations.
-          </p>
+
         </div>
 
         {/* Tab Navigation Menu */}
-        <div className="flex border-b border-white/5 pb-px gap-6 overflow-x-auto no-scrollbar">
+        <div className="flex border-b border-white/5 pb-px gap-2 sm:gap-6 overflow-x-auto no-scrollbar">
           {SECTIONS.map(({ id, label, Icon }) => {
             const isActive = activeSection === id;
             return (
@@ -278,7 +277,7 @@ const SettingsPage = () => {
         {/* Main Content Area */}
         <div className="min-w-0">
           <AnimatePresence mode="wait">
-            
+
             {/* APPEARANCE SECTION */}
             {activeSection === 'appearance' && (
               <motion.div
@@ -293,7 +292,7 @@ const SettingsPage = () => {
                   <div>
                     <h2 className="text-lg font-bold text-white flex items-center gap-2">
                       <Palette className="text-[#00C2FF]" size={18} />
-                      Visual Mode Configuration
+                      Theme
                     </h2>
                     <p className="text-sm text-[#9AA7B5] mt-1">
                       Choose how the interface and geospatial data grids render on your machine.
@@ -302,7 +301,7 @@ const SettingsPage = () => {
 
                   {/* Theme Previews Grid */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-8">
-                    
+
                     {/* Dark Card */}
                     <div
                       onClick={() => handleThemeSelect('dark')}
@@ -322,7 +321,7 @@ const SettingsPage = () => {
                           </span>
                         )}
                       </div>
-                      
+
                       {/* Mini Mockup Visual */}
                       <div className="flex-1 mt-4 bg-[#050B15]/90 rounded-lg overflow-hidden border border-white/5 flex p-1.5 gap-1.5 select-none">
                         <div className="w-1/4 h-full bg-[#101826]/70 rounded-md border border-white/5 flex flex-col p-1 gap-1">
@@ -356,7 +355,7 @@ const SettingsPage = () => {
                         <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                           <Sun size={13} className="text-slate-500" /> Day Ops
                         </span>
-                        <span className="text-[9px] font-black uppercase bg-slate-300/60 text-slate-700 px-1.5 py-0.5 rounded flex items-center gap-1">
+                        <span className="text-xs font-black uppercase bg-slate-300/60 text-slate-700 px-1.5 py-0.5 rounded flex items-center gap-1">
                           <Lock size={9} /> Locked
                         </span>
                       </div>
@@ -382,12 +381,12 @@ const SettingsPage = () => {
                           </div>
                         </div>
                       </div>
-                      
+
                       {/* Hover Overlay locked tag */}
                       <div className="absolute inset-0 bg-slate-900/90 rounded-xl opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col items-center justify-center p-3 text-center">
                         <Lock size={16} className="text-[#FF5C7A] mb-1" />
-                        <span className="text-[10px] font-bold text-white uppercase tracking-wider">Tactical Standard Only</span>
-                        <span className="text-[9px] text-[#9AA7B5] mt-1">Dark mode required for night routing visualization.</span>
+                        <span className="text-xs font-bold text-white uppercase tracking-wider">Tactical Standard Only</span>
+                        <span className="text-xs text-[#9AA7B5] mt-1">Dark mode required for night routing visualization.</span>
                       </div>
                     </div>
 
@@ -454,7 +453,7 @@ const SettingsPage = () => {
                     <CheckCircle className="text-[#00C2FF]" size={18} />
                   </div>
                   <div>
-                    <p className="text-sm font-bold text-white">Visual System Active</p>
+                    <p className="text-sm font-bold text-white">Current appearance</p>
                     <p className="text-xs text-[#9AA7B5] mt-0.5">
                       Your RouteGuardian view uses Dark Mode by default. Light controls are disabled to protect night operations mapping contrast.
                     </p>
@@ -474,7 +473,7 @@ const SettingsPage = () => {
                 className="space-y-6"
               >
                 <form onSubmit={handleUpdate} className="bg-[#101826] border border-white/5 rounded-2xl p-6 sm:p-8 shadow-xl space-y-6">
-                  
+
                   {/* Card Title Header with Upload */}
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-white/5 pb-6">
                     <div>
@@ -529,7 +528,7 @@ const SettingsPage = () => {
 
                   {/* Form Input Grids */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    
+
                     {/* Full Name */}
                     <div className="space-y-1.5">
                       <label className="block text-xs font-bold text-[#9AA7B5]">Full Name</label>
@@ -676,11 +675,9 @@ const SettingsPage = () => {
                   <div>
                     <h2 className="text-lg font-bold text-white flex items-center gap-2">
                       <Shield className="text-[#00C2FF]" size={18} />
-                      Identity & Security Parameters
+                      Account security
                     </h2>
-                    <p className="text-sm text-[#9AA7B5] mt-1">
-                      Review your terminal credentials and manage session validation.
-                    </p>
+
                   </div>
 
                   {/* Dynamic User Profile parameters */}
@@ -694,7 +691,7 @@ const SettingsPage = () => {
 
                     {user?.role && (
                       <div className="bg-[#0B1220] border border-white/5 rounded-xl p-4 flex flex-col justify-between">
-                        <span className="text-xs font-bold text-[#9AA7B5]">Account Clearance Type</span>
+                        <span className="text-xs font-bold text-[#9AA7B5]">Account type</span>
                         <span className="text-sm font-bold text-[#00C2FF] mt-1 capitalize">
                           {user.role === 'ADMIN' ? 'Administrator' : 'Standard Operator'}
                         </span>
@@ -703,7 +700,7 @@ const SettingsPage = () => {
 
                     {user?.createdAt && (
                       <div className="bg-[#0B1220] border border-white/5 rounded-xl p-4 flex flex-col justify-between">
-                        <span className="text-xs font-bold text-[#9AA7B5]">Node Provisioned Date</span>
+                        <span className="text-xs font-bold text-[#9AA7B5]">Joined</span>
                         <span className="text-sm font-bold text-white mt-1">
                           {new Date(user.createdAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
                         </span>
@@ -712,7 +709,7 @@ const SettingsPage = () => {
 
                     {user?.lastLogin && (
                       <div className="bg-[#0B1220] border border-white/5 rounded-xl p-4 flex flex-col justify-between">
-                        <span className="text-xs font-bold text-[#9AA7B5]">Last Terminal Handshake</span>
+                        <span className="text-xs font-bold text-[#9AA7B5]">Last sign-in</span>
                         <span className="text-sm font-bold text-slate-300 mt-1">
                           {new Date(user.lastLogin).toLocaleString()}
                         </span>
@@ -745,7 +742,7 @@ const SettingsPage = () => {
                     <AlertCircle className="text-[#FF5C7A]" size={18} />
                     <div>
                       <h3 className="text-sm font-bold text-[#FF5C7A]">Danger Zone</h3>
-                      <p className="text-[11px] text-[#7C8A99] mt-0.5">
+                      <p className="text-sm text-[#7C8A99] mt-0.5">
                         Lifecycle operations are destructive. Proceed with absolute caution.
                       </p>
                     </div>
@@ -756,7 +753,7 @@ const SettingsPage = () => {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>
                         <h4 className="text-xs font-bold text-white">Suspend Account Profile</h4>
-                        <p className="text-[11px] text-[#9AA7B5] mt-0.5">
+                        <p className="text-sm text-[#9AA7B5] mt-0.5">
                           Disables your account credentials temporarily. Your data remains stored but logins will block until reactivation.
                         </p>
                       </div>
@@ -776,7 +773,7 @@ const SettingsPage = () => {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>
                         <h4 className="text-xs font-bold text-white">Permanently Delete Account</h4>
-                        <p className="text-[11px] text-[#9AA7B5] mt-0.5">
+                        <p className="text-sm text-[#9AA7B5] mt-0.5">
                           Completely erase all logistics logs, saved shipments, and account configuration parameters. This action is irreversible.
                         </p>
                       </div>
@@ -815,7 +812,7 @@ const SettingsPage = () => {
                         This action cannot be undone. All saved shipping vectors, history, and clearances will be completely erased.
                       </p>
                       <div className="space-y-1.5">
-                        <label className="block text-[10px] font-black uppercase tracking-wider text-[#9AA7B5]">
+                        <label className="block text-xs font-black uppercase tracking-wider text-[#9AA7B5]">
                           Type <span className="text-red-400 font-extrabold">DELETE</span> to confirm
                         </label>
                         <input

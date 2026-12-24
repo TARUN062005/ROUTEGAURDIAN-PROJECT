@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import axios from 'axios';
+import RateLimitPage from '../../../pages/RateLimitPage';
 import { API, AuthContext, clearCsrf, fetchCsrfToken } from './useAuth';
 
 export const AuthProvider = ({ children }) => {
@@ -7,6 +8,7 @@ export const AuthProvider = ({ children }) => {
   const [authenticated, setAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(null);
+  const [retryAt, setRetryAt] = useState(null);
   const didInitRef = useRef(false);
 
   const clearAuthData = useCallback(() => {
@@ -75,7 +77,7 @@ export const AuthProvider = ({ children }) => {
         const isRefreshRequest = requestUrl.includes('/api/auth/refresh');
 
         if (err.response?.status === 429) {
-          window.location.href = '/too-many-requests';
+          // Keep the current page and let the caller handle throttling.
           return Promise.reject(err);
         }
 
@@ -107,6 +109,7 @@ export const AuthProvider = ({ children }) => {
           } catch (refreshErr) {
             console.error('[AUTH] Silent refresh failed:', refreshErr.message);
             processQueue(refreshErr);
+            if (refreshErr.response?.status === 429) return Promise.reject(refreshErr);
             clearAuthData();
             if (!isProfileRequest && window.location.pathname !== '/auth' && window.location.pathname !== '/') {
               window.location.replace('/auth');
@@ -149,9 +152,11 @@ export const AuthProvider = ({ children }) => {
         clearAuthData();
       }
     } catch (e) {
-      if (e.response?.status === 401) {
-        clearAuthData();
-      } else if (e.response?.status !== 429) {
+      if (e.response?.status === 429) {
+        const retry = e.response.headers?.['retry-after'];
+        const delay = Number.isFinite(Number(retry)) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+        setRetryAt(delay > 0 ? Date.now() + delay : -1);
+      } else {
         clearAuthData();
       }
     } finally {
@@ -172,7 +177,7 @@ export const AuthProvider = ({ children }) => {
 
   return (
     <AuthContext.Provider value={value}>
-      {children}
+      {retryAt ? <RateLimitPage retryAt={retryAt} /> : children}
       {signingOut && (
         <div style={{
           position: 'fixed',

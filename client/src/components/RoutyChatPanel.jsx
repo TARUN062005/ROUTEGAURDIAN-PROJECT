@@ -1,3 +1,4 @@
+import { completionText, displayTurns } from '../lib/chatDisplay';
 import { saveRouteToHistory } from '../lib/routeHistory';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -7,8 +8,9 @@ import {
   MapPin, Calendar, Package, Zap, ChevronRight, RotateCcw,
   CheckCircle2, Circle, Clock,
 } from 'lucide-react';
+import API_BASE from '../lib/apiBase';
 
-const BASE_URL = import.meta.env.VITE_BACKEND_URL || '';
+const BASE_URL = API_BASE;
 
 const MODE_MAP = { sea: 'ship', ship: 'sea', air: 'air', truck: 'truck', road: 'truck' };
 
@@ -30,7 +32,7 @@ const FIELD_ICONS = {
 
 const WELCOME = {
   id: 0, role: 'mode-select',
-  text: "Hi, I'm Routy! I'll help you plan your shipment step by step. Which mode of transport do you want to use? (Road, Sea, or Air)",
+  text: "Where are you shipping from and to? Include a mode or choose one below.",
 };
 
 const SUGGESTIONS = [
@@ -57,7 +59,7 @@ const isValidLocationLocal = (q) => {
 const localExtractFromTranscript = (text) => {
   if (!text) return null;
   const msg = text.trim();
-  
+
   let mode = null;
   if (/\b(sea|maritime|ship|ocean|seafreight)\b/i.test(msg)) {
       mode = 'sea';
@@ -76,7 +78,7 @@ const localExtractFromTranscript = (text) => {
       let orig = routeMatch[1].trim();
       let dest = routeMatch[2].trim();
       orig = orig.replace(/^(ship|route|cargo|freight|from)\s+/i, '').trim();
-      
+
       const byMatch = dest.match(/^(.+?)\s+(?:by|via|using|through)?\s*(sea|ship|maritime|air|flight|plane|rail|train|truck|road|ground|land)$/i);
       if (byMatch) {
           dest = byMatch[1].trim();
@@ -111,8 +113,8 @@ const localExtractFromTranscript = (text) => {
       </p>
       <div className="flex flex-col gap-1">
         {options.map((opt, i) => {
-          const selected    = picked?.name === opt.name;
-          const displayName = isAir ? `${opt.name} (${opt.iata})` : `${opt.name} Port`;
+          const selected    = picked === opt;
+          const displayName = opt.display_name || opt.name;
           return (
             <button key={i} onClick={() => onPick(opt)}
               className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left transition-all"
@@ -127,13 +129,9 @@ const localExtractFromTranscript = (text) => {
               <div className="flex-1 min-w-0">
                 <p className="text-[10px] font-bold truncate" style={{ color: selected ? accent : '#D1D5DB' }}>
                   {displayName}
-                  {i === 0 && (
-                    <span className="ml-1.5 text-[8px] font-black uppercase px-1 py-0.5 rounded"
-                      style={{ background: bgAccent, color: accent }}>Nearest</span>
-                  )}
                 </p>
                 <p className="text-[9px] mt-0.5" style={{ color: '#6B7280' }}>
-                  {isAir ? opt.city : opt.country} · {opt.distKm} km away
+                  {Number.isFinite(opt.distKm) ? opt.distKm+' km away' : opt.city || opt.country}
                 </p>
               </div>
               {selected && <CheckCircle2 size={10} style={{ color: accent, flexShrink: 0 }} />}
@@ -145,8 +143,8 @@ const localExtractFromTranscript = (text) => {
   );
 
 const ResolveCard = ({ mode, originName, destName, originOptions, destOptions, onConfirm }) => {
-  const [pickedOrigin, setPickedOrigin] = useState(null);
-  const [pickedDest,   setPickedDest]   = useState(null);
+  const [pickedOrigin, setPickedOrigin] = useState(originOptions[0]?.fixed ? originOptions[0] : null);
+  const [pickedDest,   setPickedDest]   = useState(destOptions[0]?.fixed ? destOptions[0] : null);
   const isAir    = mode === 'air';
   const accent   = '#00C2FF';
   const bgAccent = isAir ? 'rgba(139,92,246,0.12)' : 'rgba(59,130,246,0.12)';
@@ -193,7 +191,7 @@ const DateSelectBubble = ({ msg, onDateSelect }) => {
 
   return (
     <div className="flex justify-start flex-col gap-2 animate-fade-in">
-      <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tl-none text-xs leading-relaxed"
+      <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tl-none text-sm leading-relaxed"
         style={{ background: 'rgba(255,255,255,0.04)', color: '#CBD5E1', border: '1px solid rgba(148,163,184,0.12)' }}>
         {msg.text}
       </div>
@@ -242,7 +240,7 @@ const TimeSelectBubble = ({ msg, onTimeSelect }) => {
 
   return (
     <div className="flex justify-start flex-col gap-2 animate-fade-in">
-      <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tl-none text-xs leading-relaxed"
+      <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tl-none text-sm leading-relaxed"
         style={{ background: 'rgba(255,255,255,0.04)', color: '#CBD5E1', border: '1px solid rgba(148,163,184,0.12)' }}>
         {msg.text}
       </div>
@@ -299,7 +297,7 @@ const StateProgress = ({ state }) => {
     <div className="px-4 py-2.5 flex-shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
       <div className="flex items-center justify-between mb-1.5">
         <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">
-          Collection Progress
+          Shipment details
         </span>
         <span className="text-[9px] font-bold text-cyan-400">
           {collected.length}/{required.length} required
@@ -322,7 +320,7 @@ const StateProgress = ({ state }) => {
               {val
                 ? <CheckCircle2 size={9} className="text-green-500" />
                 : <Circle size={9} style={{ color: isRequired ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.1)' }} />}
-              <span className="text-[9px] font-medium" style={{ color: val ? '#D1D5DB' : isRequired ? '#94A3B8' : 'rgba(255,255,255,0.2)' }}>
+              <span className="text-[9px] font-medium" style={{ color: val ? '#D1D5DB' : isRequired ? '#cbd5e1' : '#adbed2' }}>
                 {val ? val.split(',')[0].substring(0, 12) : label}
                 {isRequired && !val && <span className="text-red-500">*</span>}
               </span>
@@ -350,7 +348,7 @@ const MessageBubble = ({ msg, onPortSelect, onModeSelect, onResolveConfirm, onDa
   if (msg.role === 'error') {
     return (
       <div className="flex justify-start">
-        <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tl-none text-xs leading-relaxed animate-fade-in"
+        <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tl-none text-sm leading-relaxed animate-fade-in"
           style={{ background: 'rgba(239,68,68,0.08)', color: '#FCA5A5', border: '1px solid rgba(239,68,68,0.2)' }}>
           {msg.text}
         </div>
@@ -361,12 +359,12 @@ const MessageBubble = ({ msg, onPortSelect, onModeSelect, onResolveConfirm, onDa
   if (msg.role === 'mode-select') {
     return (
       <div className="flex justify-start flex-col gap-2 animate-fade-in">
-        <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tl-none text-xs leading-relaxed"
+        <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tl-none text-sm leading-relaxed"
           style={{ background: 'rgba(255,255,255,0.04)', color: '#CBD5E1', border: '1px solid rgba(148,163,184,0.12)' }}>
           {msg.text}
         </div>
         <div className="flex flex-wrap gap-2">
-          {MODE_OPTS.map(({ value, label, Icon, color }) => (
+          {onModeSelect && MODE_OPTS.map(({ value, label, Icon, color }) => (
             <button key={value} onClick={() => onModeSelect?.(value)}
               className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all hover:scale-105"
               style={{ background: `${color}18`, color, border: `1px solid ${color}40` }}>
@@ -390,7 +388,7 @@ const MessageBubble = ({ msg, onPortSelect, onModeSelect, onResolveConfirm, onDa
   if (msg.role === 'clarify') {
     return (
       <div className="flex justify-start flex-col gap-2 animate-fade-in">
-        <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tl-none text-xs leading-relaxed"
+        <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tl-none text-sm leading-relaxed"
           style={{ background: 'rgba(255,255,255,0.04)', color: '#CBD5E1', border: '1px solid rgba(148,163,184,0.12)' }}>
           {msg.text}
         </div>
@@ -417,13 +415,13 @@ const MessageBubble = ({ msg, onPortSelect, onModeSelect, onResolveConfirm, onDa
   if (msg.role === 'complete') {
     return (
       <div className="flex justify-start">
-        <div className="max-w-[92%] px-3.5 py-3 rounded-2xl rounded-tl-none text-xs leading-relaxed animate-fade-in"
+        <div className="max-w-[92%] px-3.5 py-3 rounded-2xl rounded-tl-none text-sm leading-relaxed animate-fade-in"
           style={{ background: 'rgba(34,197,94,0.08)', color: '#86EFAC', border: '1px solid rgba(34,197,94,0.2)' }}>
           <div className="flex items-center gap-1.5 mb-1">
             <CheckCircle2 size={12} className="text-green-500" />
-            <span className="font-black text-[10px] uppercase tracking-wider text-green-400">Route Ready</span>
+            <span className="font-black text-[10px] uppercase tracking-wider text-green-400">Route ready</span>
           </div>
-          {msg.text}
+          {completionText(msg.text)}
         </div>
       </div>
     );
@@ -432,7 +430,7 @@ const MessageBubble = ({ msg, onPortSelect, onModeSelect, onResolveConfirm, onDa
   if (msg.role === 'resolve') {
     return (
       <div className="flex justify-start flex-col gap-2 animate-fade-in">
-        <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tl-none text-xs leading-relaxed"
+        <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tl-none text-sm leading-relaxed"
           style={{ background: 'rgba(255,255,255,0.04)', color: '#CBD5E1', border: '1px solid rgba(148,163,184,0.12)' }}>
           {msg.text}
         </div>
@@ -450,7 +448,7 @@ const MessageBubble = ({ msg, onPortSelect, onModeSelect, onResolveConfirm, onDa
 
   return (
     <div className="flex justify-start">
-      <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tl-none text-xs leading-relaxed animate-fade-in"
+      <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tl-none text-sm leading-relaxed animate-fade-in"
         style={{ background: 'rgba(255,255,255,0.04)', color: '#CBD5E1', border: '1px solid rgba(148,163,184,0.12)' }}>
         {msg.text}
       </div>
@@ -462,6 +460,9 @@ const MessageBubble = ({ msg, onPortSelect, onModeSelect, onResolveConfirm, onDa
 const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSaved }) => {
   const [messages, setMessages] = useState([WELCOME]);
   const [input, setInput] = useState('');
+  const selectedPlace = useRef(null);
+  const sending = useRef(false);
+  const [stage,setStage] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState('');
@@ -471,7 +472,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
     confirmedSource: null, confirmedDest: null,
   });
   const [convHistory, setConvHistory] = useState([]);
-  
+
   // Search Autocomplete Picker states
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -483,7 +484,19 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
   const inputRef = useRef(null);
   const srRef = useRef(null);
 
-  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, isThinking]);
+  useEffect(() => {
+    const log = bottomRef.current?.closest('[role="log"]');
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [messages, isThinking, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const dismiss = event => {
+      if (event.key === 'Escape' && !voiceConfirmation) onClose();
+    };
+    window.addEventListener('keydown', dismiss);
+    return () => window.removeEventListener('keydown', dismiss);
+  }, [isOpen, onClose, voiceConfirmation]);
 
   // Load state from DB on mount / open
   useEffect(() => {
@@ -524,7 +537,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
           setConvHistory([]);
         } finally {
           setIsThinking(false);
-          setTimeout(() => inputRef.current?.focus(), 300);
+          setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 300);
         }
       };
       loadState();
@@ -533,16 +546,19 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
 
   // Search autocomplete watcher
   useEffect(() => {
-    if (input.trim().length < 2) {
+    if (!convState.mode || (convState.origin && convState.destination) ||
+        !/^[\p{L} .,'’-]{3,60}$/u.test(input) || /\b(to|from|why|how|show|what|weather|risk|confirm|reset)\b/i.test(input)) {
       setSuggestions([]);
       setShowSuggestions(false);
       return;
     }
 
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
         const modeParam = convState.mode || 'sea';
         const res = await axios.get(`${BASE_URL}/api/ai/search`, {
+          signal: controller.signal,
           params: { q: input, mode: modeParam, limit: 5 },
           withCredentials: true
         });
@@ -550,20 +566,20 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
         setSuggestions(results);
         setShowSuggestions(results.length > 0);
       } catch (err) {
-        console.warn('Autocomplete fetch failed:', err.message);
+        if (!controller.signal.aborted) console.warn('Autocomplete fetch failed:', err.message);
       }
     }, 250);
 
-    return () => clearTimeout(timer);
-  }, [input, convState.mode]);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [input, convState.mode, convState.origin, convState.destination]);
 
   const saveStateToServer = useCallback(async (state, msgs, history) => {
     try {
       await axios.post(`${BASE_URL}/api/ai/agent/state`, {
         state: {
           ...state,
-          messages: msgs,
-          history: history
+          messages: msgs.slice(-50),
+          history: history.slice(-16)
         }
       }, { withCredentials: true });
     } catch (err) {
@@ -573,7 +589,8 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
 
   const handleSend = useCallback(async (text, override = {}) => {
     const cmd = (text || input).trim();
-    if (!cmd || isThinking) return;
+    if (!cmd || isThinking || sending.current) return;
+    sending.current=true;
 
     setInput('');
     setSuggestions([]);
@@ -591,11 +608,20 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
     try {
       const res = await axios.post(`${BASE_URL}/api/ai/agent/chat`, {
         message: cmd, jobIds,
+        selectedPlace:selectedPlace.current?.display_name===cmd?selectedPlace.current:undefined,
         state: stateToSend,
-        history: newHistory,
-      }, { withCredentials: true, timeout: 30000 });
-
-      const data = res.data;
+      }, {
+        withCredentials:true, timeout:60000, responseType:'text',
+        headers:{Accept:'application/x-ndjson'},
+        onDownloadProgress:({event})=>{
+          const line=event?.target?.responseText?.trim().split('\n').at(-1);
+          try { const step=JSON.parse(line).progress; if(step && sending.current) setStage(step); }
+          catch { /* A partial line is completed by the next browser event. */ }
+        }
+      });
+      const data = JSON.parse(res.data.trim().split('\n').at(-1));
+      if (!data.success) throw new Error('Chat failed');
+      selectedPlace.current=null;
       const updatedState = { ...stateToSend, ...(data.state || {}) };
       setConvState(updatedState);
 
@@ -607,14 +633,14 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
 
       if (data.type === 'COMPLETE' && data.source && data.destination) {
         role = 'complete';
-        const saved = saveRouteToHistory({ state: updatedState, source: data.source, destination: data.destination });
-        onRouteSaved?.(saved);
+        const saved = saveRouteToHistory({ state: updatedState, source: data.source, destination: data.destination, shipment:data.shipment });
+        if (saved && data.shipment?.id) onRouteSaved?.(saved);
         setTimeout(() => {
           onRouteGenerated?.({
             source: data.source,
             destination: data.destination,
             mode: updatedState.mode,
-            shipment: data.shipment
+            shipment: data.shipment, routes:data.routes
           });
           onClose?.();
         }, 1200);
@@ -642,7 +668,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
         const isModeQ = !updatedState.mode && (msgLower.includes('mode') || msgLower.includes('transport') || msgLower.includes('sea') || msgLower.includes('air'));
         const isDateQ = !updatedState.date && (msgLower.includes('date') || msgLower.includes('when'));
         const isTimeQ = !updatedState.time && (msgLower.includes('time') || msgLower.includes('departure') || msgLower.includes('clock') || msgLower.includes('hour'));
-        
+
         if (isModeQ) {
           role = 'mode-select';
         } else if (isDateQ) {
@@ -660,38 +686,19 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
       await saveStateToServer(updatedState, finalMessages, aiHistory);
     } catch (err) {
       console.error('[RoutyChatPanel] Chat error:', err.message);
-      
-      const nextQ = !stateToSend.mode
-        ? 'Which transport mode — Sea, Air, or Road?'
-        : !stateToSend.origin
-        ? 'Where would you like to ship from?'
-        : !stateToSend.destination
-        ? 'Great choice! Now, where are you shipping to?'
-        : !stateToSend.date
-        ? 'What date would you like to ship? (e.g. June 15, next Monday, or ASAP)'
-        : !stateToSend.time
-        ? "What's the preferred departure time? (e.g. 09:00, morning, any time)"
-        : 'Almost there — let me calculate your route.';
 
-      const msgLower = nextQ.toLowerCase();
-      let role = 'ai';
-      if (!stateToSend.mode) {
-        role = 'mode-select';
-      } else if (!stateToSend.date && (msgLower.includes('date') || msgLower.includes('when'))) {
-        role = 'date-select';
-      } else if (!stateToSend.time && (msgLower.includes('time') || msgLower.includes('departure'))) {
-        role = 'time-select';
-      }
-
-      const aiId = newId + 1;
-      const aiMsg = { id: aiId, role, text: nextQ };
-      const finalMessages = [...updatedMessages, aiMsg];
-      setMessages(finalMessages);
-
-      await saveStateToServer(stateToSend, finalMessages, newHistory);
+      const wait = Number(err.response?.headers?.['retry-after']);
+      const reason = err.response?.status===429
+        ? (wait ? 'Try again in '+wait+' seconds.' : 'Too many requests. Please wait a minute.')
+        : err.response?.status===401 ? 'Sign in again to continue.'
+        : 'No reply received. Check saved shipments before retrying a confirmation.';
+      setMessages([...updatedMessages,{id:newId+1,role:'ai',text:reason}]);
+      setInput(cmd);
     } finally {
+      sending.current=false;
+      setStage("");
       setIsThinking(false);
-      setTimeout(() => inputRef.current?.focus(), 300);
+      setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 300);
     }
   }, [jobIds, input, isThinking, convState, convHistory, messages, onRouteGenerated, onClose, onRouteSaved, saveStateToServer]);
 
@@ -709,10 +716,11 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
   }, [handleSend]);
 
   const handleConfirmResolve = useCallback(async (pickedOrigin, pickedDest, pendingState) => {
-    const isAir = pendingState?.mode === 'air';
-    const origDisplay = isAir ? `${pickedOrigin.name} (${pickedOrigin.iata})` : `${pickedOrigin.name} Port`;
-    const destDisplay  = isAir ? `${pickedDest.name} (${pickedDest.iata})`   : `${pickedDest.name} Port`;
-    
+    if (sending.current) return;
+    sending.current=true;
+    const origDisplay = pickedOrigin.display_name || pickedOrigin.name;
+    const destDisplay = pickedDest.display_name || pickedDest.name;
+
     setIsThinking(true);
 
     const newId = messages.length > 0 ? Math.max(...messages.map(m => m.id)) + 1 : 1;
@@ -720,8 +728,8 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
     const updatedMessages = [...messages, userMsg];
     setMessages(updatedMessages);
 
-    const confirmedSource = { lat: pickedOrigin.lat, lon: pickedOrigin.lon, display_name: `${origDisplay}, ${pickedOrigin.country}` };
-    const confirmedDest   = { lat: pickedDest.lat,   lon: pickedDest.lon,   display_name: `${destDisplay}, ${pickedDest.country}` };
+    const confirmedSource = { lat: pickedOrigin.lat, lon: pickedOrigin.lon, display_name: origDisplay };
+    const confirmedDest   = { lat: pickedDest.lat,   lon: pickedDest.lon,   display_name: destDisplay };
 
     try {
       const res = await axios.post(`${BASE_URL}/api/ai/agent/chat`, {
@@ -730,7 +738,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
         confirmedSource,
         confirmedDest,
         history: convHistory,
-      }, { withCredentials: true, timeout: 30000 });
+      }, { withCredentials: true, timeout: 60000 });
 
       const data = res.data;
       const finalState = { ...pendingState, ...(data.state || {}) };
@@ -743,14 +751,14 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
       let role = 'ai';
       if (data.type === 'COMPLETE' && data.source && data.destination) {
         role = 'complete';
-        const saved = saveRouteToHistory({ state: finalState, source: data.source, destination: data.destination });
-        onRouteSaved?.(saved);
+        const saved = saveRouteToHistory({ state: finalState, source: data.source, destination: data.destination, shipment:data.shipment });
+        if (saved && data.shipment?.id) onRouteSaved?.(saved);
         setTimeout(() => {
           onRouteGenerated?.({
             source: data.source,
             destination: data.destination,
             mode: finalState.mode,
-            shipment: data.shipment
+            shipment: data.shipment, routes:data.routes
           });
           onClose?.();
         }, 1200);
@@ -767,6 +775,8 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
       const errMsg = { id: errId, role: 'error', text: 'Could not confirm selection — please try again.' };
       setMessages([...updatedMessages, errMsg]);
     } finally {
+      sending.current=false;
+      setStage("");
       setIsThinking(false);
     }
   }, [convHistory, messages, onRouteGenerated, onClose, onRouteSaved, saveStateToServer]);
@@ -786,7 +796,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
       return;
     }
     if (isListening) { srRef.current?.stop(); return; }
-    
+
     const sr = new SR();
     srRef.current = sr;
     sr.continuous = false;
@@ -802,7 +812,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
           const t = e.results[i][0].transcript;
           setLiveTranscript('');
           setInput('');
-          
+
           // Voice Mode Confirmation dialog intercept step
           const extracted = localExtractFromTranscript(t);
           setVoiceConfirmation({
@@ -850,7 +860,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
             initial={{ opacity: 0 }}
             animate={{ opacity: 0.6 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 z-[4000] bg-black/60 backdrop-blur-sm"
+            className="absolute inset-0 z-[4000] bg-black/60"
             onClick={onClose}
           />
 
@@ -859,9 +869,9 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
             initial={{ x: '100%', opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: '100%', opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-            className="absolute right-0 top-0 bottom-0 z-[4010] flex flex-col"
-            style={{ width: 360, background: '#0B1220', borderLeft: '1px solid rgba(148,163,184,0.12)' }}
+            transition={{ duration: 0.23, ease: [0.22, 0.8, 0.26, 1] }}
+            role="dialog" aria-label="Routy" className="rg-chat absolute right-0 top-0 bottom-0 z-[4010] flex flex-col"
+            style={{ width: 'min(460px, 100%)', background: '#0B1220', borderLeft: '1px solid rgba(148,163,184,0.12)' }}
             onClick={e => e.stopPropagation()}
           >
             {/* Voice Confirmation Dialog Overlay */}
@@ -872,7 +882,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
                     <Mic size={18} className="animate-pulse" />
                     <h4 className="text-xs font-black uppercase tracking-wider">Confirm Voice Transcript</h4>
                   </div>
-                  
+
                   <div className="bg-[#0B1220] p-3 rounded-lg border border-slate-800">
                     <p className="text-[9px] text-slate-500 font-bold uppercase tracking-wider mb-1">What I heard:</p>
                     <p className="text-xs text-slate-200 italic font-medium leading-relaxed">"{voiceConfirmation.transcript}"</p>
@@ -929,45 +939,45 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
                   <Bot size={15} className="text-cyan-400" />
                 </div>
                 <div className="text-left">
-                  <p className="text-sm font-semibold text-white">Routy AI</p>
-                  <div className="flex items-center gap-1.5">
-                    <div className={`w-1.5 h-1.5 rounded-full ${isThinking || isListening ? 'animate-pulse' : ''}`}
-                      style={{ background: isThinking ? '#F59E0B' : isListening ? '#EF4444' : '#22C55E' }} />
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                      {isThinking ? 'Thinking…' : isListening ? 'Listening…' : 'Online'}
-                    </span>
-                  </div>
+                  <p className="text-base font-semibold text-white">Routy</p>
+                  <span role="status" className="text-xs text-slate-300">{isThinking ? stage || 'Thinking…' : isListening ? 'Listening…' : ''}</span>
                 </div>
               </div>
               <div className="flex items-center gap-1">
-                <button onClick={handleReset} title="Reset conversation"
-                  className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-slate-800 hover:text-white transition-all text-slate-400">
+                <button onClick={() => { if (messages.length < 2 || window.confirm("Clear this conversation and start over?")) handleReset(); }} title="Reset conversation"
+                  className="w-10 h-10 rounded-lg flex items-center justify-center hover:bg-slate-800 hover:text-white transition-all text-slate-400">
                   <RotateCcw size={13} />
                 </button>
-                <button onClick={onClose}
-                  className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-slate-800 hover:text-white transition-all text-slate-400">
-                  <X size={14} />
+                <button onClick={onClose} aria-label="Close Routy"
+                  className="w-10 h-10 rounded-lg flex items-center justify-center hover:bg-slate-800 hover:text-white transition-all text-slate-400">
+                  <X size={18} />
                 </button>
               </div>
             </div>
 
             {/* State progress */}
-            <StateProgress state={convState} />
+            {convState.mode && <details className="rg-progress">
+              <summary>{{ sea: 'Sea', ship: 'Sea', air: 'Air', truck: 'Road', road: 'Road' }[convState.mode] || 'Shipment'} · {!convState.origin ? 'Enter origin' : !convState.destination ? 'Enter destination' : 'View details'}</summary>
+              <StateProgress state={convState} />
+            </details>}
 
             {/* Messages */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {messages.map(msg => (
+            <div role="log" aria-label="Conversation" className="min-h-0 flex-1 overflow-y-auto p-4 space-y-4">
+              {displayTurns(messages).map(msg => (
                 <MessageBubble
                   key={msg.id}
                   msg={msg}
                   onPortSelect={handlePortSelect}
-                  onModeSelect={handleModeSelect}
+                  onModeSelect={msg === messages.at(-1) && !isThinking ? handleModeSelect : null}
                   onResolveConfirm={handleConfirmResolve}
                   onDateSelect={handleDateSelect}
                   onTimeSelect={handleTimeSelect}
                 />
               ))}
 
+              {!isThinking && convState.currentStep==='confirm' && messages.at(-1)?.text?.includes('to calculate and save') && (
+                <button className="rg-action" onClick={()=>handleSend('confirm')}>Calculate and save</button>
+              )}
               {isThinking && (
                 <div className="flex justify-start">
                   <ThinkingDots />
@@ -988,7 +998,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
 
             {/* Quick suggestions (only show when no conversation yet) */}
             {messages.length <= 1 && (
-              <div className="px-4 py-2.5 flex gap-2 overflow-x-auto flex-shrink-0" style={{ borderTop: '1px solid rgba(148,163,184,0.12)' }}>
+              <div className="px-4 py-2.5 flex flex-wrap gap-2 flex-shrink-0" style={{ borderTop: '1px solid rgba(148,163,184,0.12)' }}>
                 {SUGGESTIONS.map((s, i) => (
                   <button key={i} onClick={() => handleSend(s)}
                     className="whitespace-nowrap px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-wide border bg-[#1E293B]/60 border-slate-800/80 hover:border-cyan-500/40 hover:text-cyan-400 transition-all text-slate-400 flex-shrink-0">
@@ -1026,10 +1036,11 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
                     <button
                       key={idx}
                       onClick={() => {
+                        selectedPlace.current={display_name:displayName,lat:Number(place.lat),lon:Number(place.lon ?? place.lng)};
                         setInput(displayName);
                         setSuggestions([]);
                         setShowSuggestions(false);
-                        inputRef.current?.focus();
+                        inputRef.current?.focus({ preventScroll: true });
                       }}
                       className="w-full text-left px-3.5 py-2.5 hover:bg-slate-800/50 text-[11px] text-slate-300 transition-colors flex items-start gap-2"
                     >
@@ -1050,43 +1061,41 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
                   value={input}
                   onChange={e => setInput(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !isThinking) { e.preventDefault(); handleSend(); } }}
-                  placeholder={isListening ? 'Listening…' : isThinking ? 'Routy is sifting…' : 'Type or search coordinates…'}
+                  aria-label="Message Routy" placeholder={isListening ? 'Listening…' : isThinking ? 'Working…' : convState.mode && !convState.origin ? 'Enter origin…' : convState.origin && !convState.destination ? 'Enter destination…' : 'Ask about a route…'}
                   disabled={isListening || isThinking}
-                  className="flex-1 bg-transparent outline-none text-xs font-semibold"
+                  className="min-w-0 flex-1 bg-transparent outline-none text-base font-medium"
                   style={{ color: '#F9FAFB', caretColor: '#00C2FF' }}
                 />
 
                 {/* Mic */}
                 <button
-                  onClick={startVoice}
-                  className="w-7 h-7 rounded-lg flex items-center justify-center transition-all flex-shrink-0"
+                  aria-label="Start voice input" onClick={startVoice}
+                  className="w-10 h-10 rounded-lg flex items-center justify-center transition-all flex-shrink-0"
                   style={{
                     background: isListening ? '#EF4444' : 'transparent',
-                    color: isListening ? '#fff' : '#6B7280',
+                    color: isListening ? '#fff' : '#becfe2',
                   }}
                   onMouseEnter={e => { if (!isListening) e.currentTarget.style.color = '#F9FAFB'; }}
-                  onMouseLeave={e => { if (!isListening) e.currentTarget.style.color = '#6B7280'; }}>
-                  {isListening ? <MicOff size={13} /> : <Mic size={13} />}
+                  onMouseLeave={e => { if (!isListening) e.currentTarget.style.color = '#becfe2'; }}>
+                  {isListening ? <MicOff size={13} /> : <Mic size={18} />}
                 </button>
 
                 {/* Send */}
                 <button
-                  onClick={() => handleSend()}
+                  aria-label="Send message" onClick={() => handleSend()}
                   disabled={!input.trim() || isThinking}
-                  className="w-7 h-7 rounded-lg flex items-center justify-center transition-all flex-shrink-0"
+                  className="w-10 h-10 rounded-lg flex items-center justify-center transition-all flex-shrink-0"
                   style={{
-                    background: input.trim() && !isThinking ? '#00C2FF' : '#0B1220',
-                    color: input.trim() && !isThinking ? '#041019' : '#374151',
+                    background: input.trim() && !isThinking ? '#00C2FF' : '#213249',
+                    color: input.trim() && !isThinking ? '#041019' : '#98abc4',
                     cursor: input.trim() && !isThinking ? 'pointer' : 'not-allowed',
                   }}>
                   {isThinking
                     ? <div className="w-3 h-3 rounded-full border-2 border-blue-500 border-t-transparent animate-spin" />
-                    : <Send size={12} />}
+                    : <Send size={18} />}
                 </button>
               </div>
-              <p className="text-center text-[9px] mt-1.5 font-medium text-slate-500">
-                RouteGuardian Conversational Engine
-              </p>
+
             </div>
           </motion.div>
         </>

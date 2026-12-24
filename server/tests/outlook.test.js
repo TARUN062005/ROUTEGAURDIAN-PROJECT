@@ -46,3 +46,10 @@ test('route comparisons require complete evidence and identify ties',async()=>{
   assert.match(await answer('lowest risk','a',{},ids,jobs),/routes: 1, 2/);
   assert.match(await answer('lowest risk','a',{},ids.slice(1),jobs),/Insufficient/);
 });
+
+test('rate limit pauses further requests across keys for the same provider',async()=>{
+  let hits=0;
+  const failure=async()=>{hits++; throw {response:{status:429,headers:{'retry-after':'120'}}};};
+  for(const id of ['first','second']) assert.equal((await lookup('quota-test',id,1000,failure)).status,'RATE_LIMITED');
+  assert.equal(hits,1);
+});

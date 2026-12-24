@@ -98,3 +98,26 @@ test('job status rejects foreign and ownerless jobs', async t => {
     assert.equal(!!body.result, owner === 'self');
   }
 });
+
+test('route choices are unique, ordered by ETA then distance and capped at three',()=>{
+  const {fastest}=require('../services/routeOptions');
+  const option=(n,duration,distance)=>({duration,distance,geometry:{coordinates:[[0,0],[1,n],[2,2]]}});
+  const first=option(1,20,100);
+  const result=fastest([option(2,20,110),option(3,30,200),first,first,option(4,40,150)]);
+  assert.deepEqual(result.map(r=>[r.id,r.optimal,r.distance]),[[0,true,100],[1,false,110],[2,false,200]]);
+  assert.equal(fastest([first,first]).length,1);
+  assert.deepEqual(fastest([]),[]);
+});
+
+test('marine alternatives follow network paths between the same endpoints',async()=>{
+  const Sea=require('../services/SeaRouteProvider');
+  const provider=new Sea({findNearest:async(lat,lon)=>({port:{lat,lon}})});
+  const {routes}=await provider.getRoutes({startLat:31.2,startLon:121.5,endLat:51.95,endLon:4.1});
+  assert.equal(routes.length,3);
+  assert.equal(new Set(routes.map(r=>JSON.stringify(r.coords))).size,3);
+  for(const route of routes){
+    assert.deepEqual(route.coords[0],routes[0].coords[0]);
+    assert.deepEqual(route.coords.at(-1),routes[0].coords.at(-1));
+    assert.ok(route.distKm>=routes[0].distKm);
+  }
+});

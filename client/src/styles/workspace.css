@@ -1,0 +1,58 @@
+/* Shared workspace typography, panels and controls */
+.dashboard-shell {height:100dvh; font-variant-numeric:tabular-nums}
+.dashboard-shell :is(main,section,form,input,select) {min-width:0}
+.dashboard-shell :is(input,select) {max-width:100%}
+.dashboard-shell :is(h1,h2,h3,p,small) {overflow-wrap:anywhere}
+.dashboard-shell main :is([class*="text-[9px]"],[class*="text-[10px]"],[class*="text-[8px]"]) {
+  font-size:.75rem; line-height:1.45; letter-spacing:.025em;
+}
+.dashboard-shell main [class*="text-[11px]"] {font-size:.8125rem;line-height:1.45}
+.dashboard-shell main .tracking-widest {letter-spacing:.045em}
+.dashboard-shell main :is(.text-slate-500,.text-slate-600) {color:var(--text-secondary,#aab9ca)}
+:where(button,a,input,select,summary):focus-visible {outline:2px solid #38bdf8;outline-offset:3px}
+.rg-map-actions {position:absolute;left:16px;bottom:38px;z-index:1060;display:flex;gap:8px;flex-wrap:wrap;max-width:calc(100% - 82px)}
+.rg-action {background:#102538;color:#f0f9ff;border:1px solid #40627b;border-radius:9px;padding:0 15px;font-size:14px;font-weight:600;min-height:42px;box-shadow:0 2px 6px #03132322}
+.rg-action:hover {background:#16445e}
+.rg-results,.rg-chat,.rg-create {overscroll-behavior:contain}
+.rg-create,.rg-chat {max-width:100%;padding-bottom:env(safe-area-inset-bottom)}
+.rg-chat [role=log] {overflow-wrap:anywhere;scrollbar-gutter:stable}
+.rg-chat [role=log] > div > div {font-size:15px;line-height:1.55;white-space:pre-line}
+.rg-chat [role=log] button {min-height:40px;font-size:14px}
+.rg-chat button {max-width:100%;white-space:normal;letter-spacing:normal;text-transform:none}
+.rg-chat input {min-width:0;width:0;font-size:16px}
+.rg-chat .text-slate-400 {color:#b8cadc}
+.rg-progress {background:#101d2d;color:#cee0f1;font-size:14px;max-height:28dvh;overflow:auto;flex:none}
+.rg-progress summary {cursor:pointer;padding:12px 18px}
+.rg-progress summary:hover {background:#172b42}
+.rg-results details summary {padding:8px 0;cursor:pointer;font-weight:600}
+@media(max-width: 767px){
+  .rg-public-header {padding:12px}
+  .rg-public-header button {gap:6px}
+  .rg-public-header button p:first-child {font-size:12px;letter-spacing:.02em;margin:0}
+  .rg-public-header button p+p,.rg-public-nav button {display:none}
+  .rg-public-nav a {font-size:12px;letter-spacing:0;text-transform:none;padding:10px}
+  .rg-create,.rg-chat {width:100%!important}
+  .rg-results {width:100%!important;top:auto!important;bottom:0;height:58%;border-radius:16px 16px 0 0;z-index:1510}
+  .rg-results > div:first-child {overscroll-behavior:contain;padding-bottom:env(safe-area-inset-bottom)}
+  .rg-chat button {min-height:42px}
+  .rg-chat [role=log] {padding:14px}
+  .rg-chat [role=log] > div > div {max-width:96%}
+  .dashboard-shell main input {font-size:16px}
+  .dashboard-shell main select {max-width:calc(100vw - 78px)}
+  .dashboard-shell main [role=tablist] {overflow-x:auto}
+}
+@media(prefers-reduced-motion:reduce){
+  .dashboard-shell *, .dashboard-shell *::before, .dashboard-shell *::after {animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+
+.rg-chat {isolation:isolate}
+.rg-chat input:focus-visible {outline:none}
+.rg-chat:has(input:focus-visible) [role=log] {scroll-padding-bottom:16px}
+.rg-chat button:focus-visible {outline-offset:-2px}
+
+.dashboard-shell .rg-intel {
+  --text-muted: #b7c6d7;
+  --text-secondary: #c9d6e4;
+}
+.dashboard-shell .rg-intel [role=tab] {min-height:44px}
+.rg-intel [aria-label="Close route intelligence"] {min-width:40px;min-height:40px}

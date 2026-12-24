@@ -481,7 +481,11 @@ class GeoRiskService {
    * - Logs [MODE ANALYSIS] (Phase 3)
    * - Logs [CACHE CHECK] (Phase 4)
    */
-  async analyzeRoute(origin, destination, mode = null, radiusKm = 150, minConfidence = 0.2, geometry = null) {
+  analyzeRoute(...args) {
+    return require('./routy/gateway').shared('geo',args,0,()=>this.fetchAnalysis(...args));
+  }
+
+  async fetchAnalysis(origin, destination, mode = null, radiusKm = 150, minConfidence = 0.2, geometry = null) {
     const sanitizedOrigin = sanitizeLocation(origin);
     const sanitizedDest   = sanitizeLocation(destination);
 
@@ -527,6 +531,7 @@ class GeoRiskService {
     const requestStart = Date.now();
 
 
+    if(this.pausedUntil>Date.now()) throw Error('Geo provider cooling down');
     for (let attempt = 1; attempt <= retries; attempt++) {
       try {
 
@@ -571,6 +576,10 @@ class GeoRiskService {
           throw err;
         }
 
+        if (err.response?.status===429) {
+          this.pausedUntil=Date.now()+Math.max(60,Number(err.response.headers?.['retry-after'])||0)*1000;
+          throw err;
+        }
         const isRetryable = err.code !== 'INVALID_RISK' && (!err.response || [429, 502, 503, 504].includes(err.response.status));
         if (isRetryable && attempt < retries) {
           console.log(`[ML REQUEST RETRY]\nattempt=${attempt + 1}/${retries}\ndelay=${delay}ms\nreason=${err.code || err.response?.status || 'network_error'}`);
@@ -589,7 +598,19 @@ class GeoRiskService {
   /**
    * Refreshes aggregated incidents in the background.
    */
+  async recentEvents() {
+    return require('./routy/gateway').shared('incidents',[],120000,async()=>{
+      const {data}=await axios.get(this.baseUrl+'/recent-incidents',{timeout:2800});
+      if(!Array.isArray(data)) throw Error('Unexpected incident response');
+      return data;
+    });
+  }
+
   async refreshLiveIncidentsInBackground() {
+    try {
+      globalAlertsCache.set('global-aggregated-alerts',await this.recentEvents(),300);
+      return;
+    } catch { /* Older Geo Engine deployments only support corridor analysis. */ }
     console.log('[GeoRiskService] Background refresh of live aggregated alerts started...');
     const corridors = [
       { origin: 'Shanghai, China', destination: 'Rotterdam, Netherlands' },
@@ -650,7 +671,8 @@ class GeoRiskService {
     if (globalAlertsCache.has(cacheKey)) {
       return globalAlertsCache.get(cacheKey);
     }
-    return [];
+    try { return await this.recentEvents(); }
+    catch { return []; }
   }
 
   async getAlertsAlongRoute(routeCoords) {

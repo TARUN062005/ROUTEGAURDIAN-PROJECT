@@ -73,11 +73,24 @@ async function maritime(path) {
   const ports = (catalog.data || []).map(r=>({ id:r.portid,name:r.portname,lat:r.lat,lon:r.lon,
     distanceKm:Math.round(km(end,[r.lon,r.lat])) })).filter(p=>p.distanceKm<=200)
     .sort((a,b)=>a.distanceKm-b.distanceKm).slice(0,3);
-  const targets = [...regions.filter(r=>r.id),...ports];
-  for (let i=0; i<targets.length; i+=2) {
-    await Promise.all(targets.slice(i,i+2).map(async r=>{ r.activity = await activity(r.id); }));
-    if (targets.slice(i,i+2).some(r=>r.activity.status==='RATE_LIMITED')) break;
-  }
+  // One request per table, even when several nearby ports share the route.
+  await Promise.all([regions.filter(r=>r.id), ports].map(async group => {
+    if (!group.length) return;
+    const ids = group.map(r=>r.id).sort();
+    const port = ids[0].startsWith('port');
+    const field = port ? 'portcalls' : 'n_total';
+    const batch = await lookup('IMF PortWatch', 'group:'+ids.join(','), 6*hour, async () => {
+      const rows = await query(port ? 'Daily_Ports_Data' : 'Daily_Chokepoints_Data', {
+        where: "portid IN ('"+ids.join("','")+"')", orderByFields:'date DESC',
+        resultRecordCount:32*ids.length, outFields:'portid,date,'+field
+      });
+      return rows?.length ? rows : null;
+    });
+    for (const target of group) {
+      const data = summarize(batch.data?.filter(r=>r.portid===target.id), field);
+      target.activity = { ...batch, data, status: !data && batch.status==='AVAILABLE' ? 'UNAVAILABLE' : batch.status };
+    }
+  }));
   return { regions, ports, catalogStatus:catalog.status, source:'https://portwatch.imf.org/',
     note:'Historical vessel counts. Nearby ports require operator checks. Proximity does not confirm transit.' };
 }

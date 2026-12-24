@@ -7,16 +7,16 @@ import {
   LayoutDashboard, Map, AlertTriangle, Package,
   Settings, LogOut, Bell, User, Loader2,
   Mail, Megaphone, Anchor, ChevronDown, Navigation,
-  ChevronLeft, ChevronRight, Shield
+  ChevronLeft, ChevronRight, Shield, Menu, X
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
-const SIDEBAR_W  = 240;
+const SIDEBAR_W  = 216;
 const COLLAPSED_W = 64;
 const NAV_H = 64;
 
 const NAV_ITEMS = [
-  { to: "/dashboard",  icon: LayoutDashboard, label: "Dashboard",  exact: true  },
+  { to: "/dashboard",  icon: LayoutDashboard, label: "Route map",  exact: true  },
   { to: "/notifications", icon: AlertTriangle, label: "Risk Alerts", exact: true },
   { to: "/shipments",  icon: Package,          label: "Shipments",  exact: true  },
 ];
@@ -35,6 +35,44 @@ const DashboardLayout = () => {
   const profileRef = useRef(null);
 
   const sidebarW = collapsed ? COLLAPSED_W : SIDEBAR_W;
+
+  // ── Responsive shell: the fixed desktop sidebar becomes an overlay
+  //    drawer below the lg breakpoint so mobile viewports keep full width.
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches
+  );
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const hamburgerRef = useRef(null);
+  const drawerCloseRef = useRef(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const onChange = (e) => {
+      setIsMobile(e.matches);
+      if (!e.matches) setMobileNavOpen(false);
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  // The drawer is closed by explicit handlers on every navigation path out of
+  // it (nav links, Settings link, logo button, backdrop, Escape) — no effect
+  // needed, which keeps React state updates event-driven.
+
+  // Escape closes the drawer, moves focus into it on open, and restores
+  // focus to the trigger button on close.
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        setMobileNavOpen(false);
+        hamburgerRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    drawerCloseRef.current?.focus();
+    return () => document.removeEventListener("keydown", onKey);
+  }, [mobileNavOpen]);
 
   // Click outside profile dropdown
   useEffect(() => {
@@ -109,7 +147,7 @@ const DashboardLayout = () => {
   const isFullHeight = location.pathname === "/dashboard";
 
   const pageTitle =
-    location.pathname === "/dashboard"   ? "Mission Control" :
+    location.pathname === "/dashboard"   ? "Route map" :
     location.pathname === "/shipments"   ? "Shipments"       :
     location.pathname === "/notifications" ? "Risk Alerts"   :
     location.pathname === "/settings"    ? "Settings"        :
@@ -119,25 +157,36 @@ const DashboardLayout = () => {
   const isDashboard = location.pathname === "/dashboard";
 
   return (
-    <div className="dashboard-shell flex h-screen overflow-hidden text-white">
+    <div data-view={location.pathname.slice(1)} className="dashboard-shell flex h-screen overflow-hidden text-white">
 
       {/* ══ SIDEBAR ══ */}
+      {/* Backdrop for the mobile navigation drawer */}
+      {isMobile && mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-[2990] bg-black/60 backdrop-blur-sm"
+          onClick={() => { setMobileNavOpen(false); hamburgerRef.current?.focus(); }}
+          aria-hidden="true"
+        />
+      )}
+
       <aside
-        className="fixed left-0 top-0 h-screen flex flex-col z-[3000] flex-shrink-0 dashboard-surface-strong rg-sidebar"
+        className={`fixed left-0 top-0 h-screen flex flex-col z-[3000] flex-shrink-0 dashboard-surface-strong rg-sidebar ${isMobile ? `transition-transform duration-200 ease-out ${mobileNavOpen ? "translate-x-0" : "-translate-x-full"}` : ""}`}
         style={{
-          width: sidebarW,
-          transition: "width 0.22s cubic-bezier(0.4,0,0.2,1)",
+          width: isMobile ? SIDEBAR_W : sidebarW,
+          transition: isMobile ? undefined : "width 0.22s cubic-bezier(0.4,0,0.2,1)",
           overflow: "hidden",
         }}
+        inert={isMobile && !mobileNavOpen ? true : undefined}
+        aria-label="Main navigation"
       >
         {/* Logo — exactly NAV_H tall, clickable to collapse */}
         <button
-          onClick={() => setCollapsed(v => !v)}
+          onClick={() => (isMobile ? setMobileNavOpen(false) : setCollapsed(v => !v))}
           className="flex items-center flex-shrink-0 w-full text-left transition-all hover:bg-white/5"
           style={{
             height: NAV_H,
             minHeight: NAV_H,
-            padding: collapsed ? "0 14px" : "0 20px",
+            padding: collapsed ? "0 14px" : (isMobile ? "0 52px 0 20px" : "0 20px"),
             borderBottom: "1px solid rgba(148,163,184,0.12)",
             gap: 12,
           }}
@@ -164,11 +213,24 @@ const DashboardLayout = () => {
             </div>
           )}
 
-          {/* Collapse indicator */}
-          {!collapsed && (
+          {/* Collapse indicator (desktop only — mobile uses the X close button) */}
+          {!collapsed && !isMobile && (
             <ChevronLeft size={14} style={{ color: "#4B5563", flexShrink: 0 }} />
           )}
         </button>
+
+        {/* Mobile drawer close button */}
+        {isMobile && (
+          <button
+            ref={drawerCloseRef}
+            onClick={() => { setMobileNavOpen(false); hamburgerRef.current?.focus(); }}
+            aria-label="Close navigation menu"
+            className="absolute p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+            style={{ top: 18, right: 12, zIndex: 2 }}
+          >
+            <X size={18} />
+          </button>
+        )}
 
         {/* Navigation */}
         <nav className="flex-1 overflow-y-auto py-4" style={{ padding: collapsed ? "16px 8px" : "16px 12px" }}>
@@ -190,6 +252,7 @@ const DashboardLayout = () => {
                   key={label}
                   to={to}
                   title={collapsed ? label : ""}
+                  onClick={() => isMobile && setMobileNavOpen(false)}
                   className={`relative flex items-center justify-between w-full rounded-2xl transition-all group dashboard-nav-item ${isActive ? 'active' : ''}`}
                   style={{
                     padding: collapsed ? "10px 10px" : "10px 12px",
@@ -214,6 +277,7 @@ const DashboardLayout = () => {
           <Link
             to="/settings"
             title={collapsed ? "Settings" : ""}
+            onClick={() => isMobile && setMobileNavOpen(false)}
             style={{
               padding: collapsed ? "10px 10px" : "10px 12px",
               justifyContent: collapsed ? "center" : "flex-start",
@@ -243,42 +307,53 @@ const DashboardLayout = () => {
 
       {/* ══ CONTENT WRAPPER ══ */}
       <div
-        className="flex flex-col h-screen flex-1"
+        className="flex flex-col h-dvh flex-1 min-w-0"
         style={{
-          marginLeft: sidebarW,
+          marginLeft: isMobile ? 0 : sidebarW,
           transition: "margin-left 0.22s cubic-bezier(0.4,0,0.2,1)",
         }}
       >
         {/* ── NAVBAR ── */}
         <header
-          className="flex items-center justify-between px-4 sm:px-6 flex-shrink-0 z-[2900] dashboard-surface-strong"
+          className="desk-header flex items-center justify-between px-4 sm:px-6 flex-shrink-0 z-[2900] dashboard-surface-strong"
           style={{
             height: NAV_H,
             minHeight: NAV_H,
             borderBottom: "1px solid rgba(148,163,184,0.12)",
           }}
         >
-          {/* Left: breadcrumb */}
-          <div className="flex items-center gap-3">
-            <div className="w-6 h-6 rounded-lg overflow-hidden border border-slate-800 flex items-center justify-center flex-shrink-0">
+          {/* Left: mobile menu trigger + breadcrumb */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            {isMobile && (
+              <button
+                ref={hamburgerRef}
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="Open navigation menu"
+                aria-expanded={mobileNavOpen}
+                className="p-2 -ml-1 rounded-lg text-slate-300 hover:text-white hover:bg-white/5 transition-colors flex-shrink-0"
+              >
+                <Menu size={20} />
+              </button>
+            )}
+            <div className="hidden">
               <img src="/LOGO.png" alt="RouteGuardian Logo" className="w-full h-full object-cover" />
             </div>
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.28em] text-[#00C2FF] leading-none mb-1">
+            <div className="min-w-0">
+              <p className="hidden text-[10px] font-bold uppercase tracking-[0.12em] text-[#00C2FF] leading-none mb-1 truncate">
                 RouteGuardian
               </p>
-              <p className="text-sm font-bold capitalize leading-none text-white">
+              <p className="text-sm font-bold capitalize leading-none text-white truncate">
                 {pageTitle}
               </p>
             </div>
           </div>
 
           {/* Right: actions */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-shrink-0">
             {isDashboard && (
               <button
                 onClick={() => window.dispatchEvent(new CustomEvent("toggleNewRoute"))}
-                className="rg-btn-primary flex items-center gap-2 px-4 py-2 text-sm"
+                className="rg-btn-primary flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 text-sm flex-shrink-0 whitespace-nowrap"
               >
                 <Navigation size={14} /> New Route
               </button>
@@ -380,7 +455,7 @@ const DashboardLayout = () => {
 
         {/* ── MAIN CONTENT ── */}
         <main
-          className={`flex-1 ${isFullHeight ? "overflow-hidden" : "overflow-y-auto"}`}
+          className={`flex-1 min-w-0 ${isFullHeight ? "overflow-hidden" : "overflow-y-auto"}`}
           style={{ background: "#0B1220" }}
         >
           <Outlet />

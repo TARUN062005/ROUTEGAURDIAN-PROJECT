@@ -1,29 +1,33 @@
 import { createContext, useContext } from 'react';
 import axios from 'axios';
+import API_BASE from '../../apiBase';
 
 export const AuthContext = createContext(null);
 
-// Configure global Axios settings for RouteGuardian
-axios.defaults.baseURL = import.meta.env.VITE_BACKEND_URL || '';
+// Configure global Axios settings for RouteGuardian.
+// In dev, API_BASE is paired with the page's own hostname so cookies, CSRF
+// and CORS origins always match (see lib/apiBase.js).
+axios.defaults.baseURL = API_BASE;
 axios.defaults.withCredentials = true;
 
 let csrfTokenMemory = null;
 
 export const fetchCsrfToken = async () => {
   try {
-    const backendUrl = import.meta.env.VITE_BACKEND_URL || '';
+    const backendUrl = API_BASE;
     const res = await axios.get(`${backendUrl}/api/auth/csrf-token`, { withCredentials: true });
     if (res.data?.csrfToken) {
       csrfTokenMemory = res.data.csrfToken;
     }
   } catch (err) {
+    if (err.response?.status === 429) throw err;
     console.warn('[AUTH] Failed to fetch CSRF token from bootstrap endpoint:', err.message);
   }
 };
 // Request interceptor to attach X-XSRF-TOKEN header on mutating requests
 axios.interceptors.request.use(
   (config) => {
-    const backend = new URL(import.meta.env.VITE_BACKEND_URL || '/', window.location.origin);
+    const backend = new URL(API_BASE || '/', window.location.origin);
     const destination = new URL(config.url, new URL(config.baseURL || '/', window.location.origin));
     if (destination.origin !== backend.origin && destination.origin !== window.location.origin) {
       config.withCredentials = false;

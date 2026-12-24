@@ -2,9 +2,10 @@ import React, { useState, useEffect, useEffectEvent, useRef } from 'react';
 import { MapPin, Loader2, X, ArrowUpDown, Anchor, Plane, AlertTriangle, CheckCircle2, ChevronRight } from 'lucide-react';
 import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
+import API_BASE from '../lib/apiBase';
 
 const searchCache = new Map();
-const BASE_URL    = import.meta.env.VITE_BACKEND_URL || '';
+const BASE_URL    = API_BASE;
 
 const LABELS = {
   ship:  { from: 'Port of origin',      to: 'Destination port'     },

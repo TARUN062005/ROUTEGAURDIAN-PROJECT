@@ -3,6 +3,7 @@ const cache = new Map();
 const pending = new Map();
 const calls = new Map();
 const health = {};
+const cooldown = new Map();
 const hour = 3600000;
 
 function admit(provider, units, now = Date.now()) {
@@ -17,23 +18,34 @@ function admit(provider, units, now = Date.now()) {
 }
 
 async function lookup(provider, key, ttl, fn, units = 1) {
+  const {record}=require('../routy/gateway');
   const id = provider + ':' + key;
   const prior = cache.get(id);
-  if (prior?.expires > Date.now()) return { ...prior.value, cached: true };
-  if (pending.has(id)) return pending.get(id);
+  if (prior?.expires > Date.now()) { record(provider,'hits');return { ...prior.value, cached: true }; }
+  if (pending.has(id)) {record(provider,'joined'); return pending.get(id);}
   const load = async () => {
     let status = 'UNAVAILABLE';
     for (let attempt = 0; attempt < 2; attempt++) {
-      if (!admit(provider, units)) { status = 'RATE_LIMITED'; break; }
+      if (cooldown.get(provider) > Date.now() || !admit(provider, units)) { record(provider,'limited');status = 'RATE_LIMITED'; break; }
       try {
-        const data = await fn();
+        const started=Date.now();
+        record(provider,'calls');
+        let data;
+        try { data=await fn(); }
+        finally { record(provider,'samples',Date.now()-started); }
         if (data == null) break;
         const checkedAt = new Date().toISOString();
         health[provider] = { status: 'AVAILABLE', checkedAt };
         return { provider, data, checkedAt, cached: false, status: 'AVAILABLE' };
       } catch (err) {
+        record(provider,'failures');
         const code = err.response?.status || err.code;
-        if (code === 429) status = 'RATE_LIMITED';
+        if (code === 429) {
+          status = 'RATE_LIMITED';
+          const retry = err.response?.headers?.['retry-after'];
+          const until = Number.isFinite(Number(retry)) ? Date.now()+Number(retry)*1000 : Date.parse(retry);
+          cooldown.set(provider, Math.max(Date.now()+60000, until || 0));
+        }
         if (attempt || ![502, 503, 504, 'ECONNRESET'].includes(code)) break;
         await new Promise(resolve => setTimeout(resolve, 400 * 2 ** attempt));
       }

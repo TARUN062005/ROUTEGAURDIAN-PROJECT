@@ -12,7 +12,7 @@
   --color-slate-50: #f3f6fa;
   --color-slate-100: #e2e8f0;
   --color-slate-200: #cbd5e1;
-  --color-slate-300: #9aa7b5;
+  --color-slate-300: #c3cfdf;
   --color-slate-400: #7c8a99;
   --color-slate-500: #647286;
   --color-slate-600: #4b576b;
@@ -32,7 +32,7 @@
   --border: rgba(255,255,255,0.08);
   --border-subtle: rgba(255,255,255,0.05);
   --text-primary: #F3F6FA;
-  --text-secondary: #9AA7B5;
+  --text-secondary: #bdcadb;
   --text-muted: #7C8A99;
   --accent: #00C2FF;
   --accent-hover: #26d0ff;
