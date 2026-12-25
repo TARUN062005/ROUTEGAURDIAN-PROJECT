@@ -1,29 +1,17 @@
-export const saveRouteToHistory = (route) => {
-  try {
-    const existing = JSON.parse(localStorage.getItem('routeguardian_routes') || '[]');
-    const entry = {
-      id: route.shipment?.id ?? Date.now(),
-      origin: route.state?.origin || route.source?.display_name?.split(',')[0] || 'Unknown',
-      destination: route.state?.destination || route.destination?.display_name?.split(',')[0] || 'Unknown',
-      mode: route.state?.mode || 'sea',
-      date: route.state?.date || null,
-      cargo: route.state?.cargo || null,
-      riskScore: route.shipment?.riskScore ?? route.riskScore ?? null,
-      severity: route.severity || null,
-      timestamp: Date.now(),
-      source: route.source,
-      dest: route.destination,
-    };
-    const updated = [entry, ...existing.filter(r=>r.id!==entry.id)].slice(0, 20);
-    localStorage.setItem('routeguardian_routes', JSON.stringify(updated));
+// Only confirmed, owner-scoped summaries. Never persist coordinates or chat here.
+export function loadRouteHistory(owner){
+  if(!owner)return [];
+  try{return JSON.parse(localStorage.getItem('rg_history:'+owner)||'[]');}
+  catch{return [];}
+}
+export function saveRouteToHistory({shipment}){
+  if(!shipment?.id || !shipment.userId)return null;
+  const {id,userId,mode,createdAt}=shipment;
+  const entry={id,mode,timestamp:Date.parse(createdAt),
+    origin:shipment.origin.split(',')[0],destination:shipment.destination.split(',')[0]};
+  try{
+    const previous=loadRouteHistory(userId).filter(item=>item.id!==id);
+    localStorage.setItem('rg_history:'+userId,JSON.stringify([entry,...previous].slice(0,10)));
     return entry;
-  } catch { return null; }
-};
-
-export const loadRouteHistory = () => {
-  try { return JSON.parse(localStorage.getItem('routeguardian_routes') || '[]'); } catch { return []; }
-};
-
-export const clearRouteHistory = () => {
-  try { localStorage.removeItem('routeguardian_routes'); } catch { /* storage may be disabled */ }
-};
+  }catch{return null;}
+}

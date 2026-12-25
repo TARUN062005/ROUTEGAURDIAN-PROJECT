@@ -1,3 +1,4 @@
+import { pollRisk } from '../lib/pollRisk';
 import { routeColors, routeLabel } from '../lib/routeOptions';
 import SavedCorridors from './SavedCorridors';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
@@ -544,7 +545,7 @@ export const RouteMap = ({
   simResetToken = 0,
   aiRecommendation = null,
   resetSignal = null,
-  departureAt, suppliedRoutes = null,
+  retryRisk, departureAt, suppliedRoutes = null,
   replayingShipment = null,
   setReplayingShipment = null,
   centerMapTo = null,
@@ -674,117 +675,17 @@ export const RouteMap = ({
         onRouteDataRef.current?.({ allRoutes: processed, activeRouteIndex: 0 });
         setRouteError(null);
 
-        // Fetch intelligence in parallel for all routes with automatic retries when engine is warming up
-        processed.forEach(async (route) => {
-          const maxRetries = 5;
-          let success = false;
-          let attempt = 0;
-          let lastError = null;
-
-          const getStatusText = (att) => {
-            if (att === 1) return "Waking Risk Intelligence Engine";
-            if (att === 2) return "Synchronizing Threat Intelligence";
-            return "Analyzing Route Corridor";
-          };
-
-          while (attempt < maxRetries && !success) {
-            if(signal.aborted) return;
-            attempt++;
-            const statusText = getStatusText(attempt);
-            console.log(`[RouteMap] Fetching risk intelligence: attempt ${attempt}/${maxRetries} - ${statusText}`);
-
-            // Update loading status in the routes array
-            setAllRoutes(curr => curr.map(cr => cr.id === route.id ? {
-              ...cr,
-              intelligence: { loading: true, statusText }
-            } : cr));
-
-            try {
-              const intelRes = await axios.post(`${BASE_URL}/api/ai/risk/analyze`, {
-                origin: start.display_name,
-                destination: end.display_name,
-                mode: freightMode,
-                departureAt, routeCoords: route.geometry.coordinates,
-                distance: route.distance,
-                duration: route.duration,
-              });
-
-              if (intelRes.data && intelRes.data.success) {
-                
-                let finalIntel = null;
-                if (intelRes.data.status === 'processing') {
-                   const jId = intelRes.data.jobId;
-                   let isDone = false;
-                   let pollAttempts = 0;
-                   const maxPollAttempts = 24;
-                   
-                   while (!isDone && pollAttempts < maxPollAttempts) {
-                     if(signal.aborted) return;
-                     pollAttempts++;
-                     await new Promise(resolve => setTimeout(resolve, 5000));
-                     
-                     const statusRes = await axios.get(`${BASE_URL}/api/ai/risk/status/${jId}`);
-                     if (statusRes.data && statusRes.data.success) {
-                       if (statusRes.data.status === 'completed') {
-                         isDone = true;
-                         success = true;
-                         finalIntel = {...statusRes.data.result,jobId:jId};
-                         break;
-                       } else if (statusRes.data.status === 'failed') {
-                         throw new Error(statusRes.data.error || 'Async risk job failed');
-                       }
-                     }
-                   }
-                   if (!success) {
-                     throw new Error('Risk assessment job polling timed out');
-                   }
-                } else {
-                   success = true;
-                   finalIntel = intelRes.data.intelligence || intelRes.data.result;
-                }
-
-                if (success && finalIntel) {
-                  if(signal.aborted) return;
-                  setAllRoutes(curr => {
-                    const updated = curr.map(cr => cr.id === route.id ? { ...cr, intelligence: finalIntel } : cr);
-                    return updated;
-                  });
-                  break;
-                }
-              }
-            } catch (err) {
-              lastError = err;
-              console.warn(`[RouteMap] Risk engine request failed (attempt ${attempt}/${maxRetries}):`, err.message);
-              if (attempt < maxRetries) {
-                await new Promise(resolve => setTimeout(resolve, 3500));
-              }
-            }
+        processed.forEach(async route=>{
+          let intelligence;
+          try {
+            intelligence=await pollRisk(BASE_URL+'/api/ai/risk',{
+              origin:start.display_name,destination:end.display_name,mode:freightMode,
+              departureAt,routeCoords:route.geometry.coordinates,distance:route.distance,duration:route.duration
+            },signal);
+          } catch {
+            intelligence={error:true,summary:'Assessment unavailable.',_meta:{engineStatus:'ERROR',failureReason:'Assessment unavailable. Retry when ready.'}};
           }
-
-          if(signal.aborted) return;
-          if (!success) {
-            console.error('[RouteMap] All risk intelligence fetch retries exhausted. Developer logs trace:', lastError?.message);
-            // Phase 7: Pass backend _meta into error state so Dashboard can show failureReason
-            const backendMeta = lastError?.response?.data?._meta || {
-              engineStatus: 'ERROR',
-              responseDuration: null,
-              analyzedAt: new Date().toISOString(),
-              failureReason: lastError?.code === 'ECONNABORTED'
-                ? 'Risk Engine Timed Out'
-                : lastError?.message || 'Risk Engine Unavailable',
-            };
-            setAllRoutes(curr => {
-              const updated = curr.map(cr => cr.id === route.id ? {
-                ...cr,
-                intelligence: {
-                  error: true,
-                  summary: 'Risk intelligence temporarily unavailable.',
-                  _meta: backendMeta,
-                }
-              } : cr);
-              return updated;
-            });
-          }
+          if(!signal.aborted)setAllRoutes(current=>current.map(r=>r.id===route.id?{...r,intelligence}:r));
         });
       } else {
         setAllRoutes([]);
@@ -975,7 +876,7 @@ export const RouteMap = ({
       onRouteDataRef.current?.({ allRoutes: [], activeRouteIndex: 0 });
       setRouteError(null);
     }
-  }, [selectedSource, selectedDestination, vehicleMode, fetchRoutes, replayingShipment, setReplayingShipment, setShowRiskPanel]);
+  }, [selectedSource, selectedDestination, vehicleMode, retryRisk, fetchRoutes, replayingShipment, setReplayingShipment, setShowRiskPanel]);
 
   const sourceCoord = useMemo(() => {
     if (!selectedSource) return null;

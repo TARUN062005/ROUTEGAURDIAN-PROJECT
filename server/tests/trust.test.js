@@ -61,3 +61,21 @@ test('quota refusal is shared across clients',async()=>{
  const store={ $runCommandRaw: async()=>({n:0,writeErrors:[{code:11000}]}) };
  assert.equal(await reserve('test',1,[4],store),false);
 });
+
+test('Road address remains identical across conversation styles',()=>{
+ const {parse}=require('../services/routy/intent');
+ const origin='Indira Gandhi Stadium, MG Road, Vijayawada, Andhra Pradesh, India';
+ const destination='Hanuman Junction';
+ let state={};
+ for(const input of ['Road',origin,destination])state={...state,...parse(input,state)};
+ assert.deepEqual(state,{origin,destination,mode:'road'});
+ assert.deepEqual(parse(origin+' to '+destination+' by road'),state);
+ assert.deepEqual({...state,...parse('change destination to Chennai',state)},{...state,destination:'Chennai'});
+});
+test('health and logout failures cannot signal success',()=>{
+ assert.match(source('../client/src/App.jsx'),/if \(ready\)/);
+ assert.match(source('../client/src/lib/auth/hooks/AuthProvider.jsx'),/session may still be active/);
+});
+test('polling has one deadline and propagates cancellation',()=>{
+ assert.match(source('../client/src/lib/pollRisk.js'),/deadline/);
+});

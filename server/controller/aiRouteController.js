@@ -1449,7 +1449,8 @@ exports.getRiskJobStatus = async (req, res) => {
 exports.createShipment = async (req,res) => {
   try {
     const {prisma}=require('../utils/dbConnector');
-    const {assessmentId}=req.body;
+    const {assessmentId,expectedOwner}=req.body;
+    if(expectedOwner && expectedOwner!==req.user.id)return res.status(403).json({success:false});
     const job=assessmentId==null?null:await require('../services/RiskJobService').getJob(
       require('zod').z.string().uuid().parse(assessmentId));
     if(assessmentId!=null && (!job || job.ownerId!==req.user.id))return res.status(404).json({success:false,error:'Assessment unavailable'});

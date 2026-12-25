@@ -17,11 +17,20 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const logout = useCallback(async () => {
+    if(user?.id && localStorage.getItem('rg_pending_shipments:'+user.id)?.length>2 &&
+       !window.confirm('Pending shipments will stay on this device until you sign in again. Sign out?')) return;
     setSigningOut('loading');
     try {
-      await API.post('/api/auth/logout');
+      const response=await API.post('/api/auth/logout');
+      if(response.data?.success===false)throw Error();
     } catch {
-      // Local sign-out should still proceed even if backend logout fails.
+      setSigningOut(null);
+      if(window.confirm('Sign-out failed. Your session may still be active. Retry now?')){
+        try {
+          const response=await API.post('/api/auth/logout');
+          if(response.data?.success===false)throw Error();
+        } catch {window.alert('Sign-out failed. Your session may still be active.');return;}
+      } else return;
     }
 
     clearCsrf();
@@ -39,7 +48,9 @@ export const AuthProvider = ({ children }) => {
 
     // Clear all storage
     try {
-      localStorage.clear();
+      for(const key of Object.keys(localStorage)){
+        if(!key.startsWith('rg_pending_shipments:'))localStorage.removeItem(key);
+      }
       sessionStorage.clear();
     } catch (e) {
       console.warn("Failed to clear storage:", e);
@@ -51,7 +62,7 @@ export const AuthProvider = ({ children }) => {
     // Wait 800ms for success checkmark animation to display
     await new Promise((resolve) => setTimeout(resolve, 800));
     window.location.replace(window.location.origin + '/');
-  }, [clearAuthData]);
+  }, [clearAuthData,user?.id]);
 
   useEffect(() => {
     let isRefreshing = false;

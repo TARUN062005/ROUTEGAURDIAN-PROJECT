@@ -67,16 +67,6 @@ const formatScore = (val) => {
   return Math.round(num);
 };
 
-const getRiskLevel = (score) => {
-  if (score == null) return 'UNKNOWN';
-  const val = formatScore(score);
-  if (val == null) return 'UNKNOWN';
-  if (val <= 20) return 'LOW';
-  if (val <= 40) return 'MODERATE';
-  if (val <= 60) return 'HIGH';
-  return 'CRITICAL';
-};
-
 const mapModeName = (m) => {
   if (!m) return 'Unknown';
   const l = m.toLowerCase();
@@ -204,6 +194,8 @@ const Dashboard = () => {
 
   const [selectedSource, setSelectedSource]     = useState(null);
   const [selectedDest, setSelectedDest]         = useState(null);
+  const [retryRisk,setRetryRisk] = useState(0);
+  const [syncState,setSyncState] = useState('');
   const [departure,setDeparture] = useState('');
   const [freightMode, setFreightMode]           = useState('ship');
   const [allRoutes, setAllRoutes]               = useState([]);
@@ -373,13 +365,13 @@ const Dashboard = () => {
             safetyScore: s.safetyScore,
             routeGeometry: s.routeGeometry,
             timestamp: new Date(s.createdAt).getTime(),
-            severity: getRiskLevel(s.riskScore)
+            severity: s.assessment?.severity||'UNKNOWN'
           })));
         }
       } catch (err) {
         setHistoryStatus('offline');
         console.warn('Failed to load shipments from backend, falling back to local history:', err.message);
-        setSavedRoutes(loadRouteHistory());
+        setSavedRoutes(loadRouteHistory(user?.id));
       }
     };
 
@@ -431,7 +423,7 @@ const Dashboard = () => {
         console.error('Failed to parse replay shipment:', err);
       }
     }
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     const handleToggle = () => {
@@ -465,12 +457,17 @@ const Dashboard = () => {
 
         while (retries > 0 && !success) {
           try {
-            const res = await axios.post('/api/ai/shipment', item.payload);
+            setSyncState('Syncing');
+            const res = await axios.post('/api/ai/shipment', {...item.payload,
+              expectedOwner:queueKey.slice('rg_pending_shipments:'.length),
+              idempotencyKey:item.payload.idempotencyKey||item.tempId});
+            if(!res.data?.success || !res.data.shipment?.id)throw Error('Save unconfirmed');
             if (res.data && res.data.success) {
               success = true;
               didSyncAny = true;
               updatedQueue = updatedQueue.filter(q => q.tempId !== item.tempId);
-              toast.success(`Shipment from ${item.payload.origin.split(',')[0]} to ${item.payload.destination.split(',')[0]} securely synchronized with cloud control.`);
+              setSyncState(res.data.duplicate?'Already saved':'Saved');
+              toast.success(res.data.duplicate?'Already saved':'Shipment saved');
             }
           } catch (err) {
             retries--;
@@ -482,7 +479,7 @@ const Dashboard = () => {
         }
 
         if (!success) {
-          break; // Stop loop if server continues to fail (offline or server error)
+          setSyncState('Save failed');
         }
       }
 
@@ -507,7 +504,7 @@ const Dashboard = () => {
               safetyScore: s.safetyScore,
               routeGeometry: s.routeGeometry,
               timestamp: new Date(s.createdAt).getTime(),
-              severity: getRiskLevel(s.riskScore),
+              severity: s.assessment?.severity||'UNKNOWN',
               cargo: s.cargo,
               priority: s.priority,
               date: s.date,
@@ -521,7 +518,7 @@ const Dashboard = () => {
           console.error('[Dashboard] Failed to refresh shipments list after sync:', err);
         }
       } else if (updatedQueue.length > 0) {
-        toast.error("Cloud synchronization offline. Shipment saved locally for auto-sync.", {
+        toast.error("Save failed. The shipment is still queued on this device.", {
           id: 'sync-offline-toast'
         });
       }
@@ -536,6 +533,10 @@ const Dashboard = () => {
   useEffect(() => {
     syncPendingShipments();
 
+    const warn=event=>{
+      if(queueKey && localStorage.getItem(queueKey)?.length>2){event.preventDefault();event.returnValue='';}
+    };
+    window.addEventListener('beforeunload',warn);
     const handleOnline = () => {
       console.log('[Dashboard] Network connection restored. Syncing offline queue...');
       syncPendingShipments();
@@ -547,10 +548,11 @@ const Dashboard = () => {
     }, 15000);
 
     return () => {
+      window.removeEventListener('beforeunload',warn);
       window.removeEventListener('online', handleOnline);
       clearInterval(syncInterval);
     };
-  }, [syncPendingShipments]);
+  }, [syncPendingShipments,queueKey]);
 
   const saveShipment = () => {
     if (!queueKey) return toast.error('Sign in again before saving.');
@@ -580,7 +582,7 @@ const Dashboard = () => {
             pendingQueue.push(pendingItem);
             localStorage.setItem(queueKey, JSON.stringify(pendingQueue));
 
-            toast.success('Shipment queued for saving.');
+            setSyncState('Queued');
             await syncPendingShipments();
           } catch (err) {
             savedShipmentKeyRef.current = '';
@@ -896,6 +898,8 @@ const Dashboard = () => {
                   {selectedSource && selectedDest && intel && !intel.loading && !intel.error && !replayingShipment && !originalAnalysis && (
                     <button type="button" onClick={saveShipment} className="w-full rounded-xl bg-cyan-700 py-2 text-sm font-semibold text-white">Save shipment</button>
                   )}
+                  {syncState && <p role="status">{syncState}</p>}
+                  {intel?.error && <button className="rg-action" onClick={()=>setRetryRisk(n=>n+1)}>Retry assessment</button>}
                   <Outlook intel={activeRoute?.intelligence} setTrack={setTrack} />
                   {/* Simulation controls */}
                   <div className="mt-2.5">
@@ -1610,7 +1614,7 @@ const Dashboard = () => {
               <button className="rg-action" onClick={() => setShowRouty(true)}>Ask Routy</button>}
           </div>
         )}
-        <RouteMap departureAt={departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : undefined} suppliedRoutes={chatPlan && chatPlan.source===selectedSource && chatPlan.destination===selectedDest &&
+        <RouteMap retryRisk={retryRisk} departureAt={departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : undefined} suppliedRoutes={chatPlan && chatPlan.source===selectedSource && chatPlan.destination===selectedDest &&
           chatPlan.vehicle===vehicleMode ? chatPlan.routes : null} recentRoutes={!selectedSource && !replayingShipment ? savedRoutes : null} onLoadRecent={handleLoadSavedRoute} track={track} summaryVisible={!summaryHidden && !showRiskPanel && !showRouty && !isMissionControlOpen} showRiskPanel={showRiskPanel} setShowRiskPanel={setShowRiskPanel}
           selectedSource={selectedSource}
           selectedDestination={selectedDest}

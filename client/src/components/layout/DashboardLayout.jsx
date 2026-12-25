@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
+import { Outlet, Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../lib/auth/hooks/useAuth";
 import axios from "axios";
 
@@ -24,7 +24,7 @@ const NAV_ITEMS = [
 const DashboardLayout = () => {
   const { user, logout } = useAuth();
   const location  = useLocation();
-  const navigate  = useNavigate();
+
 
   const [collapsed, setCollapsed]                   = useState(false);
   const [openPath, setOpenPath] = useState(null);
@@ -141,7 +141,7 @@ const DashboardLayout = () => {
     };
   }, [user]);
 
-  const handleLogout = () => { logout(); navigate("/"); };
+  const handleLogout = () => { logout(); };
 
   // Pages where main content is full-height (no scroll, map fills space)
   const isFullHeight = location.pathname === "/dashboard";

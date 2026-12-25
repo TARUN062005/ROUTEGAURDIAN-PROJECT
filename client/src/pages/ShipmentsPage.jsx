@@ -72,8 +72,9 @@ const MODE_COLORS = { sea: '#00C2FF', road: '#00C2FF', air: '#00C2FF' };
 
 const SEV_STYLES = {
   CRITICAL: { bg: 'rgba(239,68,68,0.1)',  color: '#EF4444', border: 'rgba(239,68,68,0.25)' },
-  CAUTION:  { bg: 'rgba(245,158,11,0.1)', color: '#F59E0B', border: 'rgba(245,158,11,0.25)' },
-  STABLE:   { bg: 'rgba(34,197,94,0.1)',  color: '#22C55E', border: 'rgba(34,197,94,0.25)' },
+  HIGH:     { bg: '#39251f', color: '#ffb680', border: '#a56337' },
+  MODERATE:  { bg: 'rgba(245,158,11,0.1)', color: '#F59E0B', border: 'rgba(245,158,11,0.25)' },
+  LOW:   { bg: 'rgba(34,197,94,0.1)',  color: '#22C55E', border: 'rgba(34,197,94,0.25)' },
   UNKNOWN:  { bg: 'rgba(148,163,184,0.1)', color: '#94A3B8', border: 'rgba(148,163,184,0.25)' },
 };
 
@@ -165,7 +166,7 @@ const ShipmentsPage = () => {
           routeGeometry: s.routeGeometry,
           timestamp: new Date(s.createdAt).getTime(),
           // Never classify a shipment as STABLE when its risk score is missing.
-          severity: s.riskScore == null ? 'UNKNOWN' : s.riskScore >= 68 ? 'CRITICAL' : s.riskScore >= 35 ? 'CAUTION' : 'STABLE',
+          severity: s.assessment?.severity || 'UNKNOWN',
           cargo: s.cargo,
           priority: s.priority,
           date: s.date,
@@ -278,7 +279,7 @@ const ShipmentsPage = () => {
     // Only explicitly STABLE shipments count as stable; shipments with missing
     // scores are reported separately as unassessed so they are never counted
     // as safe routes.
-    stable:   routes.filter(r => r.severity === 'STABLE').length,
+    stable:   routes.filter(r => r.severity === 'LOW').length,
     unknown:  routes.filter(r => !r.severity || r.severity === 'UNKNOWN').length,
   };
 
@@ -321,7 +322,7 @@ const ShipmentsPage = () => {
             {[
               { label: 'Total', value: stats.total,    Icon: Package,       color: '#3B82F6' },
               { label: 'Critical', value: stats.critical, Icon: AlertTriangle, color: '#EF4444' },
-              { label: 'Stable', value: stats.stable,   Icon: Shield,        color: '#22C55E' },
+              { label: 'Low risk', value: stats.stable,   Icon: Shield,        color: '#22C55E' },
               { label: 'Unassessed',     value: stats.unknown,  Icon: Activity,      color: '#94A3B8' },
             ].map(({ label, value, Icon, color }) => (
               <div

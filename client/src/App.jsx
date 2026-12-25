@@ -25,6 +25,7 @@ function App() {
       const warmedUp = sessionStorage.getItem('app_warmed_up');
       if (warmedUp) return;
 
+      let ready = false;
       let toastId = null;
       const timeoutId = setTimeout(() => {
         toastId = toast.loading('Initializing intelligence services...', {
@@ -36,6 +37,7 @@ function App() {
       try {
         const backendUrl = API_BASE;
         await axios.get(`${backendUrl}/health`, { timeout: 15000 });
+        ready = true;
         sessionStorage.setItem('app_warmed_up', 'true');
       } catch (err) {
         console.warn('Warmup request failed:', err.message);
@@ -43,7 +45,8 @@ function App() {
         clearTimeout(timeoutId);
         if (toastId) {
           toast.dismiss(toastId);
-          toast.success('Intelligence services initialized.', { duration: 3000 });
+          if (ready) toast.success('Server connected.');
+            else toast.error('Server unavailable. Try again shortly.');
         }
       }
     };
