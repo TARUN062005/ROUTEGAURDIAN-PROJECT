@@ -1,4 +1,4 @@
-export const routeColors=['#3D8BFF','#9B6BDF','#D9579B'];
+export const routeColors=['#2563EB','#0D9488','#9333EA'];
 export const letter=i=>'ABC'[i]||'';
 export function routeLabel(i,replay=false){
   return replay?'Saved route': 'Route '+letter(i);

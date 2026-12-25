@@ -14,14 +14,16 @@ body,#root{font:400 16px/1.45 'IBM Plex Sans',sans-serif;background:var(--water)
 #root :is(.dashboard-shell aside,.dashboard-shell header,.rg-sidebar,.rg-results,.rg-chat,.dashboard-surface,.bg-slate-800,.surface-glass,.rg-chat>div){background:var(--hull)!important;border-color:var(--rule)!important}
 #root :is(.rg-action,.rg-btn-primary,.desk-plan,.rg-create button.mt-2\.5,.rg-results button.bg-cyan-700,.primary){background:var(--sounding)!important;color:var(--water)!important;font-weight:600;border:0;padding:10px 16px;box-shadow:none!important}
 #root button:disabled{cursor:default;opacity:.6}
-#root :is(.rg-create,.rg-results){width:400px!important;position:relative;inset:auto;flex:none;transform:none!important;z-index:1500}
+#root :is(.rg-create,.rg-results){width:400px!important;position:relative;inset:auto;flex:none;z-index:1500}
 #root .rg-create{overflow:visible}
 #root .rg-create>div:last-child{overflow:auto;min-height:0}
 #root .rg-create button[aria-pressed=true],#root .evidence-action{background:var(--ridge)!important;color:var(--sounding)!important}
 #root .rg-create input{background:var(--water);color:var(--sounding);cursor:text}
 #root .rg-create button[aria-pressed=false]{color:var(--haze)!important}
-#root .rg-chat{left:0;right:auto;width:min(400px,100%)!important;box-shadow:var(--shadow)}
-#root .map-workspace:has(.rg-chat) .leaflet-container{margin-left:400px;width:calc(100% - 400px)!important}
+#root .rg-chat{left:auto;right:0;width:min(400px,100%)!important;box-shadow:var(--shadow)}
+@media(min-width:768px) and (orientation:landscape), (min-width:1024px){
+ #root .map-workspace:has(.rg-chat) .route-canvas{width:calc(100% - 400px)}
+}
 .passage-stamp,.passage-strip>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .passage-stamp{padding:4px 16px;background:var(--ridge);font-size:14px}
 .passage-stamp button,.evidence-action{padding:8px;font-weight:600;flex:none}

@@ -339,7 +339,7 @@ const MessageBubble = ({ msg, onPortSelect, onModeSelect, onResolveConfirm, onDa
     return (
       <div className="flex justify-end">
         <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tr-none text-xs font-semibold leading-relaxed"
-          style={{ background: 'linear-gradient(135deg, #00C2FF 0%, #0088FF 100%)', color: '#041019' }}>
+          style={{ background: 'var(--sounding)', color: 'var(--water)', fontSize: 14 }}>
           {msg.text}
         </div>
       </div>
@@ -466,10 +466,22 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
   useEffect(()=>{
     if(!isOpen)return;
     const view=window.visualViewport;
-    const resize=()=>document.documentElement.style.setProperty('--keyboard-height',(view?.height||innerHeight)+'px');
+    const root=document.documentElement;
+    const resize=()=>{
+      root.style.setProperty('--keyboard-height',(view?.height||innerHeight)+'px');
+      root.style.setProperty('--keyboard-top',(view?.offsetTop||0)+'px');
+      root.toggleAttribute('data-soft-keyboard',!!view && innerHeight-view.height>120);
+    };
     resize();
     view?.addEventListener('resize',resize);
-    return ()=>view?.removeEventListener('resize',resize);
+    view?.addEventListener('scroll',resize);
+    return ()=>{
+      view?.removeEventListener('resize',resize);
+      view?.removeEventListener('scroll',resize);
+      root.removeAttribute('data-soft-keyboard');
+      root.style.removeProperty('--keyboard-height');
+      root.style.removeProperty('--keyboard-top');
+    };
   },[isOpen]);
   const sending = useRef(false);
   const [stage,setStage] = useState('');
@@ -515,13 +527,25 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
     return () => window.removeEventListener('keydown', dismiss);
   }, [isOpen, onClose, voiceConfirmation]);
 
-  // Load state from DB on mount / open
+  // The dashboard keys this component by account. Preserve the local conversation
+  // across drawer toggles and ignore late responses from cancelled loads.
+  const restored=useRef(false);
+  const visible=useRef(false);
+  useEffect(()=>{
+    visible.current=isOpen;
+    if(!isOpen)return;
+    const focus=setTimeout(()=>inputRef.current?.focus({preventScroll:true}),220);
+    return ()=>{visible.current=false;clearTimeout(focus);};
+  },[isOpen]);
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !restored.current) {
+      const controller=new AbortController();
       const loadState = async () => {
         setIsThinking(true);
         try {
-          const res = await axios.get(`${BASE_URL}/api/ai/agent/state`, { withCredentials: true });
+          const res = await axios.get(`${BASE_URL}/api/ai/agent/state`, { withCredentials: true, signal: controller.signal, timeout: 8000 });
+          if(controller.signal.aborted)return;
+          restored.current=true;
           if (res.data?.success && res.data.state) {
             const serverState = res.data.state;
             setConvState({
@@ -548,16 +572,17 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
             setConvHistory([]);
           }
         } catch (err) {
+          if(controller.signal.aborted)return;
           console.warn('[RoutyChatPanel] Failed to load server state:', err.message);
           setConvState({ origin: null, destination: null, mode: null, date: null, time: null, cargo: null, priority: null, confirmedSource: null, confirmedDest: null, currentStep: 'mode' });
           setMessages([WELCOME]);
           setConvHistory([]);
         } finally {
-          setIsThinking(false);
-          setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 300);
+          if(!controller.signal.aborted)setIsThinking(false);
         }
       };
       loadState();
+      return ()=>controller.abort();
     }
   }, [isOpen]);
 
@@ -654,7 +679,7 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
         role = 'complete';
         const saved = saveRouteToHistory({ state: updatedState, source: data.source, destination: data.destination, shipment:data.shipment });
         if (saved && data.shipment?.id) onRouteSaved?.(saved);
-        setTimeout(() => {
+        if(visible.current){
           onRouteGenerated?.({
             source: data.source,
             destination: data.destination,
@@ -662,7 +687,7 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
             shipment: data.shipment, routes:data.routes
           });
           onClose?.();
-        }, 1200);
+        }
       } else if (data.type === 'CLARIFY') {
         const msgLower = data.message?.toLowerCase() || '';
         const isModeQ = msgLower.includes('mode') || msgLower.includes('sea') || msgLower.includes('ship') || msgLower.includes('transport');
@@ -720,7 +745,7 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
       sending.current=false;
       setStage("");
       setIsThinking(false);
-      setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 300);
+      if(visible.current) inputRef.current?.focus({preventScroll:true});
     }
   }, [jobIds, input, cooldown, isThinking, convState, convHistory, messages, onRouteGenerated, onClose, onRouteSaved, saveStateToServer]);
 
@@ -776,7 +801,7 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
         role = 'complete';
         const saved = saveRouteToHistory({ state: finalState, source: data.source, destination: data.destination, shipment:data.shipment });
         if (saved && data.shipment?.id) onRouteSaved?.(saved);
-        setTimeout(() => {
+        if(visible.current){
           onRouteGenerated?.({
             source: data.source,
             destination: data.destination,
@@ -784,7 +809,7 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
             shipment: data.shipment, routes:data.routes
           });
           onClose?.();
-        }, 1200);
+        }
       }
 
       const aiMsg = { id: aiId, role, text: data.message || 'Route confirmed! Calculating...' };
@@ -881,10 +906,10 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
         <>
           {/* Panel */}
           <motion.div
-            initial={{ x: -12, opacity: 0 }}
+            initial={{ x: "100%", opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
-            exit={{ x: -12, opacity: 0 }}
-            transition={{ duration: 0.23, ease: [0.22, 0.8, 0.26, 1] }}
+            exit={{ x: "100%", opacity: 0, transition: { duration: .18, ease: "easeIn" } }}
+            transition={{ type: "spring", stiffness: 350, damping: 38, mass: .85 }}
             role="dialog" aria-label="Routy" className="rg-chat absolute right-0 top-0 bottom-0 z-[4010] flex flex-col"
             style={{ width: 'min(460px, 100%)', background: '#0B1220', borderLeft: '1px solid rgba(148,163,184,0.12)' }}
             onClick={e => e.stopPropagation()}
@@ -1016,7 +1041,7 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
 
             {/* Quick suggestions (only show when no conversation yet) */}
             {messages.length <= 1 && (
-              <div className="px-4 py-2.5 flex flex-wrap gap-2 flex-shrink-0" style={{ borderTop: '1px solid rgba(148,163,184,0.12)' }}>
+              <div className="quick-prompts px-4 py-2.5 flex flex-wrap gap-2 flex-shrink-0" style={{ borderTop: '1px solid rgba(148,163,184,0.12)' }}>
                 {SUGGESTIONS.map((s, i) => (
                   <button key={i} onClick={() => handleSend(s)}
                     className="whitespace-nowrap px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-wide border bg-[#1E293B]/60 border-slate-800/80 hover:border-cyan-500/40 hover:text-cyan-400 transition-all text-slate-400 flex-shrink-0">

@@ -22,6 +22,7 @@ const NAV_ITEMS = [
 ];
 
 const DashboardLayout = () => {
+  const [statusHost, setStatusHost] = useState(null);
   const { user, logout } = useAuth();
   const location  = useLocation();
 
@@ -312,7 +313,7 @@ const DashboardLayout = () => {
       <div
         className="flex flex-col h-dvh flex-1 min-w-0"
         style={{
-          marginLeft: isMobile ? 0 : sidebarW,
+          marginLeft: 0,
           transition: "margin-left 0.22s cubic-bezier(0.4,0,0.2,1)",
         }}
       >
@@ -351,6 +352,12 @@ const DashboardLayout = () => {
             </div>
           </div>
 
+          {!isMobile && <nav className="top-routes" aria-label="Workspace">
+            <Link to="/dashboard" className="wordmark" onClick={event=>{if(isDashboard)event.preventDefault();}}><Shield size={22}/>RouteGuardian</Link>
+            {NAV_ITEMS.map(({icon:Icon,to,label})=><Link key={to} to={to}
+              aria-current={location.pathname===to?'page':undefined}><Icon size={16}/>{label}</Link>)}
+          </nav>}
+          <div ref={setStatusHost} className="status-host"/>
           {/* Right: actions */}
           <div className="flex items-center gap-2 flex-shrink-0">
             {isDashboard && (
@@ -461,7 +468,7 @@ const DashboardLayout = () => {
           className={`flex-1 min-w-0 ${isFullHeight ? "overflow-hidden" : "overflow-y-auto"}`}
           style={{ background: "#0B1220" }}
         >
-          <Outlet />
+          <Outlet context={statusHost} />
         </main>
       </div>
     </div>

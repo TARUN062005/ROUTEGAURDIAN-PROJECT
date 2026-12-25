@@ -1,12 +1,12 @@
 import {motion} from 'framer-motion';
-import {CircleHelp,TriangleAlert,Info,Check} from 'lucide-react';
+import {CircleHelp,TriangleAlert,Info} from 'lucide-react';
 import {routeColors,letter,duration} from '../lib/routeOptions';
 
 function SeverityMark({intel}){
  const a=intel?.assessment;
  const score=a?a.riskIndex:intel?.riskScore;
  const severity=a?.severity||intel?.severity||'UNKNOWN';
- const known=Number.isFinite(score);
+ const known=Number.isFinite(score) && !intel?.loading;
  const Icon=!known?CircleHelp:severity==='LOW'?Info:TriangleAlert;
  return <span className="severity-mark" data-level={known?severity:'UNKNOWN'}>
    <Icon size={16}/>{intel?.loading?'Assessing':known?'Risk '+score+' / 100':'Not assessed'}
@@ -37,12 +37,18 @@ function Recommendation({routes,rec}){
 
 export default function Comparison({routes,index,select,rec,replay,mode}){
  return <section aria-label="Passage options" className="comparison">
- {routes.map((r,i)=><motion.button key={i} className="passage-row" aria-pressed={index===i} onClick={()=>select(i)}
+ {routes.slice(0,3).map((r,i)=><motion.button key={i} className="passage-row" aria-pressed={index===i} onClick={()=>select(i)}
    style={{'--ink':routeColors[i]}} whileTap={{scale:.99}} transition={{type:'spring',stiffness:450,damping:36}}>
    <b className="route-letter">{letter(i)}</b>
    <span><strong>{duration(r.duration)}</strong> &middot; {Number.isFinite(r.distance)?Math.round(r.distance/1000)+' km':'Distance unavailable'}
-     <small>{replay?'Saved route':routes.length>1&&!i?'Fastest estimate':'Route '+letter(i)} {i===index&&<Check aria-label="Selected" size={15}/>}</small></span>
+     <small>{replay?'Saved route':routes.length===1?'Estimate':routes.every(other=>Number.isFinite(other.duration)&&other.duration>=r.duration)?'Fastest estimate':rec?.recommendedIndex===i && Number.isFinite(r.intelligence?.assessment?.riskIndex) && r.intelligence.assessment.riskIndex<routes[0].intelligence?.assessment?.riskIndex?'Lower exposure':'Alt '+i}</small></span>
    <SeverityMark intel={r.intelligence}/>
+   <span className="coverage-note"><i aria-hidden="true"/>
+    {r.intelligence?.loading ? 'Checking evidence' : ['weather','geography'].map(key=>{
+      const value=r.intelligence?.assessment?.coverage?.[key];
+      return <span key={key}>{key==='geography'?'Geo':'Weather'} {typeof value==='string'?value.replaceAll('_',' '):'unknown'}</span>;
+    })}
+   </span>
  </motion.button>)}
  {mode!=='truck'&&<p>{mode==='air'?'Estimated air corridor, assuming 900 km/h':'Sea estimate, assuming 14 kn'}</p>}
  {!replay&&<Recommendation routes={routes} rec={rec}/>}

@@ -1,8 +1,5 @@
 import {MotionConfig} from 'framer-motion';
-import '@fontsource/ibm-plex-sans/latin-400.css';
-import '@fontsource/ibm-plex-sans/latin-600.css';
-import '@fontsource/ibm-plex-sans-condensed/latin-400.css';
-import '@fontsource/ibm-plex-sans-condensed/latin-600.css';
+import '@fontsource-variable/inter';
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
@@ -13,6 +10,8 @@ import "./index.css";
 import "./styles/workspace.css";
 import "./styles/product.css";
 import "./styles/passage.css";
+import "./styles/atlas.css";
+import "./styles/logistics.css";
 
 
 const applyTheme = (themeId) => {

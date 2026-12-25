@@ -11,10 +11,18 @@ import {
 import { normalizeTransportMode, modeLabel as sharedModeLabel } from '../lib/transportMode';
 
 const DeleteConfirmationModal = ({ isOpen, onClose, onConfirm, itemName, isDeleting }) => {
+  const modal=React.useRef(null);
+  useEffect(()=>{
+    const dialog=modal.current;
+    if(!isOpen || !dialog)return;
+    dialog.showModal();
+    return ()=>dialog.close();
+  },[isOpen]);
   if (!isOpen) return null;
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <dialog ref={modal} aria-label="Delete shipment" onCancel={event=>{event.preventDefault();if(!isDeleting)onClose();}}
+        className="fixed inset-0 m-auto w-full h-full bg-transparent flex items-center justify-center p-4">
         {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
@@ -60,7 +68,7 @@ const DeleteConfirmationModal = ({ isOpen, onClose, onConfirm, itemName, isDelet
             </button>
           </div>
         </motion.div>
-      </div>
+      </dialog>
     </AnimatePresence>
   );
 };
@@ -300,7 +308,7 @@ const ShipmentsPage = () => {
             <p className="text-xs font-black uppercase tracking-[0.28em] text-cyan-300 mb-1"></p>
             <h1 className="text-2xl sm:text-3xl font-black text-white">Shipments</h1>
             <p className="text-sm mt-0.5 text-slate-300">
-              Your route history — click any shipment to reload it on the map
+              Your route history — open a saved route to review it on the map
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap justify-end">
@@ -417,7 +425,7 @@ const ShipmentsPage = () => {
             </p>
             <p className="text-sm text-center max-w-xs text-slate-300">
               {routes.length === 0
-                ? 'Plan a route from the Dashboard or Routes Map and it will appear here automatically.'
+                ? 'Calculate a route, then save it to see it here.'
                 : 'Try a different filter to see more routes.'}
             </p>
             {routes.length === 0 && (
@@ -524,8 +532,7 @@ const ShipmentsPage = () => {
                   return (
                     <tr
                       key={`shipment-row-${r.id || idx}`}
-                      onClick={() => handleOpenRoute(r)}
-                      className="hover:bg-slate-800/30 transition-all cursor-pointer group"
+                      className="hover:bg-slate-800/30 transition-all group"
                     >
                       {/* Origin & Destination */}
                       <td className="px-6 py-4.5">

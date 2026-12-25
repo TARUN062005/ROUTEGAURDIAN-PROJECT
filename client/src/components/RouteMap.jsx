@@ -1,12 +1,13 @@
+import { NavigationSimulator, LocateMeButton } from './MapTracking';
 import { pollRisk } from '../lib/pollRisk';
-import { routeColors, routeLabel } from '../lib/routeOptions';
+import { routeColors, routeLabel, duration } from '../lib/routeOptions';
 import SavedCorridors from './SavedCorridors';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { MapContainer, TileLayer, Marker, Polyline, Circle, Popup, useMap, CircleMarker, ZoomControl, Tooltip } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import axios from 'axios';
-import { X, Layers, Crosshair, Anchor, AlertTriangle, Shield, Radio } from 'lucide-react';
+import { X, Layers, Anchor, AlertTriangle, Shield, Radio } from 'lucide-react';
 import { RiskIntelPanel } from './RiskIntelPanel';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getFallbackImage } from '../lib/imageUtils';
@@ -15,26 +16,18 @@ import { normalizeTransportMode, modeToVehicle, modeSummaryLabel } from '../lib/
 
 const BASE_URL = API_BASE;
 
-// Basemap providers. The default ("map") uses key-free OpenStreetMap standard
-// tiles. CARTO styles remain as options; if a provider fails to deliver tiles
-// repeatedly, the map automatically falls back to the OSM basemap and offers
-// a retry. Attribution is rendered per-provider (see tileAttribution below).
-const tileUrls = {
-  map:       'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-  street:    'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-  dark:      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-  light:     'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-  satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-  terrain:   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Terrain_Base/MapServer/tile/{z}/{y}/{x}',
+// Only configured, key-free raster sources. Street is also the fallback.
+const basemaps = {
+  dark: { label:'Dark', maxNativeZoom:16, attribution:'Esri, HERE, Garmin, OpenStreetMap contributors',
+    url:'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}' },
+  street: { label:'Street', maxNativeZoom:19, attribution:'\u00a9 OpenStreetMap contributors',
+    url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png' },
+  satellite: { label:'Satellite', maxNativeZoom:19, attribution:'Esri World Imagery',
+    url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' },
+  terrain: { label:'Terrain', maxNativeZoom:9, attribution:'Esri World Terrain Base',
+    url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Terrain_Base/MapServer/tile/{z}/{y}/{x}' }
 };
-const tileAttribution = {
-  map:       '© OpenStreetMap contributors',
-  street:    '© CARTO, © OpenStreetMap contributors',
-  dark:      '© Esri — World Dark Gray Canvas',
-  light:     '© CARTO, © OpenStreetMap contributors',
-  satellite: '© Esri — World Imagery',
-  terrain:   '© Esri — World Terrain Base',
-};
+const layerOptions=Object.entries(basemaps).map(([id,{label}])=>({id,label}));
 
 const isValidCoord = c => Array.isArray(c) && c.length === 2 && !isNaN(c[0]) && !isNaN(c[1]);
 
@@ -43,7 +36,7 @@ const makePortIcon = (type) => {
   const markerColor = type === 'origin' ? '#34a853' : '#ea4335';
   return L.divIcon({
     html: `<div style="position:relative;width:38px;height:38px;display:flex;align-items:center;justify-content:center;">
-      <div style="position:absolute;width:38px;height:38px;border-radius:50%;background:${markerColor};opacity:0.4;animation:radar-pulse 2s cubic-bezier(0,0,0.2,1) infinite;"></div>
+      <div style="position:absolute;width:38px;height:38px;border-radius:50%;background:${markerColor};opacity:0.4;animation:radar-pulse .7s ease-out 1;"></div>
       <div style="position:relative;width:38px;height:38px;border-radius:50%;
         background:${type === 'origin' ? '#1a73e8' : '#ea4335'};
         border:3px solid white;box-shadow:0 4px 16px rgba(0,0,0,0.25);
@@ -64,7 +57,7 @@ const makePortIcon = (type) => {
 const makePinIcon = (label, bg, shadowColor) =>
   L.divIcon({
     html: `<div style="position:relative;width:32px;height:42px;display:flex;flex-direction:column;align-items:center;">
-      <div style="position:absolute;top:0;width:32px;height:32px;border-radius:50%;background:${bg};opacity:0.4;animation:radar-pulse 2s cubic-bezier(0,0,0.2,1) infinite;"></div>
+      <div style="position:absolute;top:0;width:32px;height:32px;border-radius:50%;background:${bg};opacity:0.4;animation:radar-pulse .7s ease-out 1;"></div>
       <div style="position:relative;width:32px;height:32px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
         background:${bg};border:2.5px solid white;box-shadow:0 4px 14px ${shadowColor};
         display:flex;align-items:center;justify-content:center;">
@@ -76,7 +69,7 @@ const makePinIcon = (label, bg, shadowColor) =>
   });
 
 const makeWarningIcon = (severity) => {
-  const color = severity === 'CRITICAL' ? '#EF4444' : severity === 'HIGH' ? '#ea580c' : severity === 'MODERATE' ? '#F59E0B' : '#10B981';
+  const color = severity === 'CRITICAL' ? '#EF4444' : severity === 'HIGH' ? '#ea580c' : severity === 'MODERATE' ? '#F59E0B' : severity === 'LOW' ? '#10B981' : '#8A9A9E';
   return L.divIcon({
     html: `<div style="position:relative;width:24px;height:24px;display:flex;align-items:center;justify-content:center;
       background:${color}22;border:1.5px solid ${color};border-radius:50%;box-shadow:0 0 10px ${color}33;">
@@ -181,7 +174,7 @@ const ClusteredIncidentMarkers = ({ events }) => {
         if (cluster.events.length === 1) {
           const event = cluster.events[0];
           const severity = event.severity || 'UNKNOWN';
-          const severityColor = severity === 'CRITICAL' ? '#EF4444' : severity === 'HIGH' ? '#ea580c' : severity === 'MODERATE' ? '#F59E0B' : '#10B981';
+          const severityColor = severity === 'CRITICAL' ? '#EF4444' : severity === 'HIGH' ? '#ea580c' : severity === 'MODERATE' ? '#F59E0B' : severity === 'LOW' ? '#10B981' : '#8A9A9E';
           const emoji = getThreatSymbol(event.label || event.category);
           
           // Custom divicon with unique threat emoji inside a glowing dot
@@ -256,19 +249,19 @@ const ClusteredIncidentMarkers = ({ events }) => {
           );
         } else {
           const count = cluster.events.length;
-          const hasCritical = cluster.events.some(e => e.intensity >= 0.5);
-          const hasHigh = cluster.events.some(e => e.intensity >= 0.25);
-          const clusterBg = hasCritical ? '#EF4444' : hasHigh ? '#F59E0B' : '#22C55E';
-          
+          const levels = new Set(cluster.events.map(event=>event.severity));
+          const clusterBg = levels.has('CRITICAL') || levels.has('HIGH') ? '#ff9187'
+            : levels.has('MODERATE') ? '#e3a11b' : '#a6bec9';
+
           const clusterIcon = L.divIcon({
             html: `<div style="width:34px;height:34px;border-radius:50%;background:${clusterBg};
-              border:3px solid white;box-shadow:0 4px 12px rgba(0,0,0,0.4);display:flex;align-items:center;
-              justify-content:center;color:white;font-size:11px;font-weight:900;font-family:system-ui;">${count}</div>`,
+              border:3px solid #10232f;box-shadow:0 0 0 2px white;display:flex;align-items:center;
+              justify-content:center;color:#081820;font-size:14px;font-weight:600;font-family:inherit;">${count}</div>`,
             className: '', iconSize: [34, 34], iconAnchor: [17, 17]
           });
 
           return (
-            <Marker key={`cluster-${ci}`} position={[cluster.lat, cluster.lon]} icon={clusterIcon}
+            <Marker key={`cluster-${ci}`} position={[cluster.lat, cluster.lon]} icon={clusterIcon} title={count+' reports. Zoom in'} alt={count+' reports. Zoom in'}
               eventHandlers={{
                 click: () => {
                   map.setView([cluster.lat, cluster.lon], Math.min(18, zoom + 2));
@@ -283,116 +276,12 @@ const ClusteredIncidentMarkers = ({ events }) => {
 };
 
 // ── Navigation simulator dot ─────────────────────────────────────
-const NavigationSimulator = ({ coords, isActive, isNavigating, speedMultiplier, freightMode, simResetToken }) => {
-  const map = useMap();
-  const [position, setPosition] = useState(coords?.[0] ?? null);
-  const [rotation, setRotation] = useState(0);
-  const indexRef = useRef(0);
-  const animationRef = useRef();
-
-  const getBearing = (p1, p2) => {
-    if (!p1 || !p2) return 0;
-    const toR = d => (d * Math.PI) / 180;
-    const y = Math.sin(toR(p2[1] - p1[1])) * Math.cos(toR(p2[0]));
-    const x = Math.cos(toR(p1[0])) * Math.sin(toR(p2[0])) -
-               Math.sin(toR(p1[0])) * Math.cos(toR(p2[0])) * Math.cos(toR(p2[1] - p1[1]));
-    return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-  };
-
-  // Reset simulator to beginning when coordinates or reset token changes
-  useEffect(() => {
-    indexRef.current = 0;
-    if (coords?.length > 0) {
-      setPosition(coords[0]);
-    }
-  }, [coords, simResetToken]);
-
-  useEffect(() => {
-    if (animationRef.current) cancelAnimationFrame(animationRef.current);
-    if (!isActive || !coords?.length || !isNavigating) return;
-
-    let lastTime = performance.now();
-    let currentIdx = indexRef.current;
-    let t = 0; // fraction between currentIdx and currentIdx + 1
-
-    const animate = (time) => {
-      const delta = time - lastTime;
-      lastTime = time;
-
-      // Complete 1 coordinates index gap in 280ms / speedMultiplier
-      const stepDuration = Math.max(10, 280 / speedMultiplier);
-      t += delta / stepDuration;
-
-      while (t >= 1) {
-        t -= 1;
-        currentIdx++;
-        if (currentIdx >= coords.length - 1) {
-          currentIdx = 0;
-        }
-      }
-
-      indexRef.current = currentIdx;
-
-      const p1 = coords[currentIdx];
-      const p2 = coords[currentIdx + 1] || p1;
-
-      if (p1 && p2 && isValidCoord(p1) && isValidCoord(p2)) {
-        const lat = p1[0] + (p2[0] - p1[0]) * t;
-        const lon = p1[1] + (p2[1] - p1[1]) * t;
-        const interpPos = [lat, lon];
-        setPosition(interpPos);
-
-        const bearing = getBearing(p1, p2);
-        setRotation(bearing);
-
-        // Pan map only if the marker goes outside the map's padded bounds (edge-detection)
-        try {
-          const currentBounds = map.getBounds();
-          if (currentBounds && currentBounds.isValid()) {
-            const paddedBounds = currentBounds.pad(-0.1);
-            if (!paddedBounds.contains(interpPos)) {
-              map.panTo(interpPos, { animate: true, duration: 0.5 });
-            }
-          }
-        } catch { /* optional operation unavailable */ }
-      }
-
-      animationRef.current = requestAnimationFrame(animate);
-    };
-
-    animationRef.current = requestAnimationFrame(animate);
-    return () => {
-      if (animationRef.current) cancelAnimationFrame(animationRef.current);
-    };
-  }, [isActive, coords, isNavigating, speedMultiplier, map]);
-
-  if (!isActive || !position || !isValidCoord(position)) return null;
-
-  const isShip = freightMode === 'ship';
-  const isAir  = freightMode === 'air';
-  const shipSVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="white"><path d="M2 20s3-3 7-3 7 3 13 3M12 3v10M8 9l4-4 4 4M6 13h12l-2 7H8L6 13z"/></svg>`;
-  const planeSVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="white"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>`;
-  const arrowSVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="white"><path d="M12 2L4.5 20.29L5.21 21L12 18L18.79 21L19.5 20.29L12 2Z"/></svg>`;
-
-  const navIcon = L.divIcon({
-    html: `<div style="transform:rotate(${rotation}deg);width:30px;height:30px;
-      background:${isShip ? '#0d47a1' : isAir ? '#0288d1' : '#1a73e8'};
-      border-radius:${isShip ? '6px' : '50%'};border:3px solid white;
-      box-shadow:0 0 0 3px rgba(26,115,232,0.3),0 4px 12px rgba(26,115,232,0.4);
-      display:flex;align-items:center;justify-content:center;">
-      ${isShip ? shipSVG : isAir ? planeSVG : arrowSVG}
-    </div>`,
-    className: '', iconSize: [30, 30], iconAnchor: [15, 15],
-  });
-
-  return <Marker position={position} icon={navIcon} zIndexOffset={6000} />;
-};
 
 const makeAirportMarkerIcon = (type) => {
   const markerColor = type === 'origin' ? '#34a853' : '#ea4335';
   return L.divIcon({
     html: `<div style="position:relative;width:38px;height:38px;display:flex;align-items:center;justify-content:center;">
-      <div style="position:absolute;width:38px;height:38px;border-radius:50%;background:${markerColor};opacity:0.4;animation:radar-pulse 2s cubic-bezier(0,0,0.2,1) infinite;"></div>
+      <div style="position:absolute;width:38px;height:38px;border-radius:50%;background:${markerColor};opacity:0.4;animation:radar-pulse .7s ease-out 1;"></div>
       <div style="position:relative;width:38px;height:38px;border-radius:50%;
         background:${type === 'origin' ? '#1a73e8' : '#ea4335'};
         border:3px solid white;box-shadow:0 4px 16px rgba(0,0,0,0.25);
@@ -408,32 +297,41 @@ const makeAirportMarkerIcon = (type) => {
   });
 };
 
+// Stagger labels on the rendered Mercator segments, including two-point routes.
+function routeBadgePosition({coords, id}) {
+  const offset = (coords.length - 1) * ([.5, .28, .72][id] ?? .5);
+  const start = Math.floor(offset);
+  const projection = L.CRS.EPSG3857;
+  const a = projection.project(L.latLng(coords[start]));
+  const b = projection.project(L.latLng(coords[start + 1]));
+  return projection.unproject(a.add(b.subtract(a).multiplyBy(offset - start)));
+}
+
 const AnimatedPolyline = ({ positions, children, eventHandlers, ...style }) => {
   const [frame, setFrame] = useState(null);
   const still=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const visibleCoords = still?positions:frame?.positions === positions ? frame?.points ?? [] : [];
+  const visibleCoords = still?positions:frame?.positions === positions ? frame.points : [];
 
   useEffect(() => {
     if (still || !positions || positions.length === 0) {
       return;
     }
 
-    let currentIdx = 0;
-    const totalPoints = positions.length;
-    const duration = 800; // 0.8s animation
-    const steps = Math.min(totalPoints, 45);
-    const stepInterval = duration / steps;
-    
-
-    const timer = setInterval(() => {
-      currentIdx = Math.min(currentIdx + Math.ceil(totalPoints / steps), totalPoints);
-      setFrame({ positions, points: positions.slice(0, currentIdx) });
-      if (currentIdx >= totalPoints) {
-        clearInterval(timer);
+    const start = performance.now();
+    let raf;
+    const draw = now => {
+      const t = Math.min(1, Math.max(0, (now-start)/560));
+      const offset = (positions.length-1)*(1-(1-t)**2);
+      const i = Math.floor(offset);
+      const points = positions.slice(0,i+1);
+      if (positions[i+1]) {
+        points.push(positions[i].map((v,j)=>v+(positions[i+1][j]-v)*(offset-i)));
       }
-    }, stepInterval);
-
-    return () => clearInterval(timer);
+      setFrame({positions, points});
+      if(t<1) raf=requestAnimationFrame(draw);
+    };
+    raf=requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
   }, [positions,still]);
 
   if (visibleCoords.length < 2) return null;
@@ -441,11 +339,12 @@ const AnimatedPolyline = ({ positions, children, eventHandlers, ...style }) => {
 };
 
 // ── Fit map bounds ───────────────────────────────────────────────
-const MapFitBounds = ({ allRoutes, summaryVisible }) => {
+const MapFitBounds = ({ allRoutes, summaryVisible, docked }) => {
   const map = useMap();
+  // Evidence updates reuse geometry. Don't reset a user's zoom when they arrive.
+  const [first,second,third]=allRoutes.map(route=>route.coords);
   useEffect(() => {
-    if (!allRoutes?.length) return;
-    const coords = allRoutes.flatMap(r => r.coords).filter(isValidCoord);
+    const coords = [first,second,third].filter(Boolean).flat().filter(isValidCoord);
     if (!coords.length) return;
     try {
       const bounds = L.polyline(coords).getBounds();
@@ -454,7 +353,7 @@ const MapFitBounds = ({ allRoutes, summaryVisible }) => {
         const { x, y } = map.getSize();
         const cover = summaryVisible ? Math.min(138,y*.32) : 24;
         map.fitBounds(bounds, {
-          paddingTopLeft: [Math.min(48, x / 8), Math.min(88, (y - cover) / 3)],
+          paddingTopLeft: [docked && x>=1024 ? 412 : Math.min(48, x / 8), Math.min(88, (y - cover) / 3)],
           paddingBottomRight: [Math.min(48, x / 8), cover + 28],
           maxZoom: 12, animate: false
         });
@@ -463,7 +362,7 @@ const MapFitBounds = ({ allRoutes, summaryVisible }) => {
       map.on('resize', fit);
       return () => map.off('resize', fit);
     } catch { /* optional operation unavailable */ }
-  }, [allRoutes, map, summaryVisible]);
+  }, [first,second,third,map,summaryVisible,docked]);
   return null;
 };
 
@@ -502,36 +401,13 @@ const ResizeWatcher = () => {
   return null;
 };
 
-const LocateMeButton = ({ offsetRight = 0 }) => {
-  const map = useMap();
-  const [busy, setBusy] = useState(false);
-  return (
-    <div className="leaflet-bottom leaflet-right" style={{ marginBottom: '90px', marginRight: offsetRight, transition: 'margin-right 0.22s ease' }}>
-      <div className="leaflet-control">
-        <button onClick={() => {
-          if (!navigator.geolocation) return;
-          setBusy(true);
-          navigator.geolocation.getCurrentPosition(
-            p => { map.flyTo([p.coords.latitude, p.coords.longitude], 10, { duration: 1.2 }); setBusy(false); },
-            () => setBusy(false)
-          );
-        }} title="My location" aria-label="Show my location" aria-busy={busy}
-          className={`w-[30px] h-[30px] bg-white border border-slate-300 rounded flex items-center justify-center shadow-sm hover:bg-slate-50 transition-colors ${busy ? 'opacity-60' : ''}`}>
-          <Crosshair size={14} className={busy ? 'animate-spin text-blue-500' : 'text-slate-600'} />
-        </button>
-      </div>
-    </div>
-  );
-};
-
-// ── MAIN MAP ─────────────────────────────────────────────────────
 export const RouteMap = ({
   selectedSource, selectedDestination,
   vehicleMode = 'truck',
   freightMode = 'ship',
   onRouteData,
   track, recentRoutes, onLoadRecent, summaryVisible, showRiskPanel, setShowRiskPanel, activeRouteIndex = 0, onSetActiveRoute,
-  isNavigating = false, simSpeed = 2,
+  onPlaybackEnd, isNavigating = false, simSpeed = 2,
   simResetToken = 0,
   aiRecommendation = null,
   resetSignal = null,
@@ -545,9 +421,25 @@ export const RouteMap = ({
   const [mapType, setMapType]               = useState('dark');
   const [tileWarning, setTileWarning]       = useState(null);   // { from } after auto-fallback
   const [tilesLoading, setTilesLoading]     = useState(false);
+  const [failedMaps,setFailedMaps] = useState([]);
+  const [tileAttempt,retryTiles] = useState(0);
   const tileErrorCounts = useRef({});
-  const [showSeamarks, setShowSeamarks]     = useState(false);
   const [showLayerPicker, setShowLayerPicker] = useState(false);
+  const pickerToggle = useRef(null);
+  useEffect(()=>{
+    if(!showLayerPicker)return;
+    function escape(event){
+      if(event.key==='Escape'){
+        event.preventDefault();
+        setShowLayerPicker(false);
+        pickerToggle.current?.focus();
+      }
+    }
+    document.addEventListener('keydown',escape);
+    return ()=>document.removeEventListener('keydown',escape);
+  },[showLayerPicker]);
+  const [showSeamarks, setShowSeamarks]     = useState(false);
+
   const [hoveredRoute, setHoveredRoute]     = useState(null);
 
   // Port-snapped coordinates (sea mode only) — these are the actual port locations
@@ -576,12 +468,16 @@ export const RouteMap = ({
   // fall back to the key-free OSM basemap and surface a dismissible notice.
   const handleTileError = useCallback(() => {
     tileErrorCounts.current[mapType] = (tileErrorCounts.current[mapType] || 0) + 1;
-    if (tileErrorCounts.current[mapType] >= 6 && mapType !== 'map') {
-      setTileWarning({ from: mapType });
-      setMapType('map');
-      tileErrorCounts.current[mapType] = 0;
+    if (tileErrorCounts.current[mapType] !== 3) return;
+    setFailedMaps(prev=>prev.includes(mapType)?prev:[...prev,mapType]);
+    setTilesLoading(false);
+    if(mapType!=='street' && !failedMaps.includes('street')){
+      setTileWarning({from:mapType});
+      setMapType('street');
+    }else{
+      setTileWarning({from:mapType,offline:true});
     }
-  }, [mapType]);
+  }, [mapType,failedMaps]);
 
   useEffect(() => {
     setTilesLoading(true);
@@ -894,7 +790,7 @@ export const RouteMap = ({
         const isHov    = hoveredRoute === route.id && !isActive;
         const riskSev  = route.intelligence?.severity || 'UNKNOWN';
         const color=routeColors[route.id] || routeColors[0];
-        const weight=isActive ? 8 : isHov ? 7 : 6;
+        const weight=isActive ? 7 : isHov ? 7 : 5;
         const dash=route.id===1?'18 10':route.id===2?'1 10':null;
 
         // Duration label
@@ -907,8 +803,8 @@ export const RouteMap = ({
         return (
           <React.Fragment key={route.id}>
             {activeLayers.route && route.coords.length>1 && <Marker
-              position={route.coords[Math.floor((route.coords.length-1)*.5)]} title={'Route '+ 'ABC'[route.id]} alt={'Route '+ 'ABC'[route.id]}
-              icon={L.divIcon({className:'passage-pin',html:'<b style="border-color:'+color+'">'+ 'ABC'[route.id]+'</b>',iconSize:[24,24]})}
+              position={routeBadgePosition(route)} title={'Route '+ 'ABC'[route.id]} alt={'Route '+ 'ABC'[route.id]}
+              icon={L.divIcon({className:'passage-pin'+(isActive?' selected':''),html:'<b style="border-color:'+color+'">'+ 'ABC'[route.id]+'</b>',iconSize:[24,24]})}
               eventHandlers={{click:()=>onSetActiveRoute?.(route.id)}}/>}
             {/* Outline core */}
             {activeLayers.route && (
@@ -959,7 +855,7 @@ export const RouteMap = ({
 
             {/* Navigation simulator dot */}
             {activeLayers.route && (
-              <NavigationSimulator
+              <NavigationSimulator onPlaybackEnd={onPlaybackEnd}
                 coords={route.coords}
                 isActive={isActive}
                 isNavigating={isNavigating}
@@ -1002,25 +898,21 @@ export const RouteMap = ({
           </React.Fragment>
         );
       });
-  }, [allRoutes, activeRouteIndex, isNavigating, simSpeed, hoveredRoute, simResetToken, onSetActiveRoute, freightMode, activeLayers, replayingShipment]);
+  }, [allRoutes, activeRouteIndex, onPlaybackEnd, isNavigating, simSpeed, hoveredRoute, simResetToken, onSetActiveRoute, freightMode, activeLayers, replayingShipment]);
 
   const isMaritime = freightMode === 'ship';
 
-  const layerOptions = [
-    { id: 'map',       label: 'Map',       emoji: '🗺️' },
-    { id: 'satellite', label: 'Satellite', emoji: '🛰️' },
-    { id: 'terrain',   label: 'Terrain',   emoji: '⛰️' },
-    { id: 'dark',      label: 'Dark',      emoji: '🌑' },
-    { id: 'light',     label: 'Light',     emoji: '☀️' },
-    { id: 'street',    label: 'Street',    emoji: '🏙️' },
-  ];
-
-  // When the intelligence panel is open, map controls shift left so they are
-  // never hidden or unclickable behind it.
-  const intelPanelOffset = showRiskPanel ? 'calc(min(390px, 100%) + 12px)' : '12px';
+  function selectBasemap(id) {
+    tileErrorCounts.current[id]=0;
+    setTileWarning(null);
+    setMapType(id);
+    setShowLayerPicker(false);
+  }
+  const fallbackRoute=allRoutes[activeRouteIndex] || allRoutes[0];
+  const intelPanelOffset = '12px';
 
   return (
-    <div className="w-full h-full relative overflow-hidden">
+    <div className="route-canvas w-full h-full relative overflow-hidden">
       <style>{`
         @keyframes radar-pulse {
           0% {
@@ -1091,14 +983,18 @@ export const RouteMap = ({
       <AnimatePresence>
         {tileWarning && (
           <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
-            className="absolute top-14 left-3 z-[1050] max-w-[260px] p-3 rounded-xl border dashboard-surface-strong"
+            className="tile-notice absolute top-14 left-3 z-[1050] max-w-[260px] p-3 rounded-xl border dashboard-surface-strong"
             role="alert">
             <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              The "{layerOptions.find(l => l.id === tileWarning.from)?.label || tileWarning.from}" basemap could not load tiles. Showing the OpenStreetMap fallback.
+              {tileWarning.offline?'Map tiles unavailable.':tileWarning.loaded?'Using OpenStreetMap fallback.':'Basemap unavailable. Trying OpenStreetMap.'}
+              {fallbackRoute && <strong className="block">
+                {routeLabel(activeRouteIndex)} &middot; {duration(fallbackRoute.duration)}
+                {Number.isFinite(fallbackRoute.distance) && ' / '+Math.round(fallbackRoute.distance/1000)+' km'}
+              </strong>}
             </p>
             <div className="flex items-center gap-2 mt-2">
               <button
-                onClick={() => { tileErrorCounts.current[tileWarning.from] = 0; setMapType(tileWarning.from); setTileWarning(null); }}
+                onClick={() => { tileErrorCounts.current = {}; setFailedMaps([]); retryTiles(n=>n+1); setMapType(tileWarning.from); setTileWarning(null); }}
                 className="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider"
                 style={{ background: 'rgba(0,194,255,0.14)', color: 'var(--accent)' }}>
                 Retry
@@ -1113,11 +1009,18 @@ export const RouteMap = ({
       </AnimatePresence>
 
       {/* Basemap attribution (provider requirement) */}
-      <div className="absolute bottom-1 left-1 z-[1000] pointer-events-none px-1.5 py-0.5 rounded text-[9px]"
+      <div className="chart-credit absolute bottom-1 left-1 z-[1000] px-1.5 py-0.5 rounded text-[9px]"
         style={{ background: 'rgba(11,18,32,0.72)', color: 'var(--text-secondary)' }}>
-        {tileAttribution[mapType]}
+        {mapType==='street'?<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">{basemaps.street.attribution}</a>:basemaps[mapType].attribution}
       </div>
 
+      <nav className="base-switch" aria-label="Basemap">
+        {layerOptions.map(({id,label})=><button key={id} type="button"
+          disabled={failedMaps.includes(id)} aria-pressed={mapType===id}
+          onClick={()=>selectBasemap(id)}>
+          {label}
+        </button>)}
+      </nav>
       {/* Layer picker — top right */}
       <div className="absolute top-3 z-[1050] flex flex-col-reverse items-end gap-2 max-h-[calc(100%-24px)]" style={{ right: intelPanelOffset, transition: 'right 0.22s ease' }}>
         <AnimatePresence>
@@ -1125,10 +1028,10 @@ export const RouteMap = ({
             <motion.div initial={{ opacity: 0, y: -6, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -6, scale: 0.98 }}
               className="layer-picker overflow-y-auto flex flex-col gap-2 p-2.5 rounded-lg border" style={{ minWidth: 204, background: 'var(--surface)', borderColor: 'var(--border)' }}>
-              <p className="text-[8px] font-black uppercase tracking-widest px-0.5" style={{ color: 'var(--text-secondary)' }}>Map Style</p>
-              <div className="grid grid-cols-3 gap-1.5">
+              <p className="map-style-title text-[8px] font-black uppercase tracking-widest px-0.5" style={{ color: 'var(--text-secondary)' }}>Map Style</p>
+              <div className="map-style-list grid grid-cols-2 gap-1.5">
                 {layerOptions.map(t => (
-                  <button key={t.id} onClick={() => { setMapType(t.id); setShowLayerPicker(false); }}
+                  <button key={t.id} disabled={failedMaps.includes(t.id)} onClick={()=>selectBasemap(t.id)}
                     aria-pressed={mapType === t.id}
                     aria-label={`Basemap: ${t.label}`}
                     className={`flex flex-col items-center justify-center gap-1 h-[54px] rounded-xl border transition-all ${mapType === t.id ? 'text-white' : ''}`}
@@ -1136,7 +1039,7 @@ export const RouteMap = ({
                       background: mapType === t.id ? 'rgba(0,194,255,0.12)' : 'var(--bg)',
                       borderColor: mapType === t.id ? 'rgba(0,194,255,0.35)' : 'var(--border)',
                     }}>
-                    <span className="text-lg leading-none">{t.emoji}</span>
+
                     <span className="text-[8px] font-black uppercase tracking-wide" style={{ color: mapType === t.id ? 'var(--accent)' : 'var(--text-secondary)' }}>{t.label}</span>
                   </button>
                 ))}
@@ -1178,7 +1081,7 @@ export const RouteMap = ({
             </motion.div>
           )}
         </AnimatePresence>
-        <button onClick={() => setShowLayerPicker(v => !v)} title="Map layers" aria-label="Map layers and basemap styles" aria-expanded={showLayerPicker}
+        <button onClick={() => setShowLayerPicker(v => !v)} title="Map layers" ref={pickerToggle} aria-label="Map layers and basemap styles" aria-expanded={showLayerPicker}
           className={`w-11 h-11 shrink-0 rounded-lg border flex items-center justify-center transition-all dashboard-surface-strong ${showLayerPicker ? 'text-white' : ''}`}
           style={{ color: showLayerPicker ? 'var(--accent)' : 'var(--text-secondary)' }}>
           <Layers size={15} />
@@ -1187,7 +1090,7 @@ export const RouteMap = ({
 
       {/* Risk score badge — bottom right, above zoom controls */}
       <AnimatePresence>
-        {!showLayerPicker && !summaryVisible && allRoutes.length > 0 && activeIntel && (
+        {!showRiskPanel && !showLayerPicker && !summaryVisible && allRoutes.length > 0 && activeIntel && (
           <motion.div
             initial={{ opacity: 0, scale: 0.9, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -1301,7 +1204,7 @@ export const RouteMap = ({
 
       {/* MAP */}
       <MapContainer center={[25, 15]} zoom={2}
-        minZoom={2} maxZoom={18}
+        minZoom={2} maxZoom={18} wheelDebounceTime={45} wheelPxPerZoomLevel={90}
         maxBounds={[[-85, -360], [85, 360]]}
         maxBoundsViscosity={0.5}
         worldCopyJump={true}
@@ -1309,8 +1212,8 @@ export const RouteMap = ({
         style={{ position: 'absolute', inset: 0, height: '100%', width: '100%' }}
         zoomControl={false} dragging attributionControl={false}>
         <CenterMapControl centerCoord={centerMapTo} />
-        {cursor && <Marker position={cursor} title="Passage position" alt="Passage position"/>}
-        <MapFitBounds allRoutes={allRoutes} summaryVisible={summaryVisible} />
+        {cursor && <Marker position={cursor} icon={L.divIcon({className:'chart-cursor',iconSize:[18,18]})} title="Passage position" alt="Passage position"/>}
+        <MapFitBounds allRoutes={allRoutes} summaryVisible={summaryVisible} docked={summaryVisible || showRiskPanel} />
         <MapReset resetSignal={resetSignal} />
         <ResizeWatcher />
         {!allRoutes.length && recentRoutes?.length > 0 && <SavedCorridors routes={recentRoutes} onLoad={onLoadRecent} />}
@@ -1323,17 +1226,31 @@ export const RouteMap = ({
           <Popup>{p.name} · {p.distanceKm} km from destination</Popup></CircleMarker>)}
         {track && <><Polyline positions={track.track.map(p=>[p.lat,p.lon])} color="#facc15"/>
           <Marker position={[track.last.lat,track.last.lon]}><Popup>Historical AIS · {track.last.time}</Popup></Marker></>}
-        <LocateMeButton offsetRight={showRiskPanel ? 'min(352px, 90vw)' : 0} />
+        <LocateMeButton  />
         <TileLayer
-          key={mapType}
-          url={tileUrls[mapType]}
-          attribution={tileAttribution[mapType]}
-          maxZoom={mapType === 'satellite' || mapType === 'terrain' || mapType === 'dark' ? 19 : 20}
+          className={'base-' + mapType}
+          key={mapType+tileAttempt}
+          url={basemaps[mapType].url}
+          attribution={basemaps[mapType].attribution}
+          maxNativeZoom={basemaps[mapType].maxNativeZoom}
+          maxZoom={18} keepBuffer={3} updateWhenZooming={false} updateWhenIdle={false}
           eventHandlers={{
             tileerror: handleTileError,
-            tileload: () => setTilesLoading(false),
+            tileload: () => {
+              tileErrorCounts.current[mapType] = 0;
+              setTilesLoading(false);
+              if(mapType==='street' && tileWarning && !tileWarning.offline && !tileWarning.loaded)
+                setTileWarning(prev=>prev && {...prev,loaded:true});
+            },
           }}
         />
+        {mapType === 'dark' && (
+          <TileLayer
+            url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+            className="chart-labels" zIndex={2} maxNativeZoom={16} maxZoom={19}
+            attribution="Esri, HERE, Garmin, OpenStreetMap contributors"
+          />
+        )}
         {showSeamarks && (
           <TileLayer url="https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png"
             attribution='&copy; OpenSeaMap' opacity={0.8} maxZoom={18} />

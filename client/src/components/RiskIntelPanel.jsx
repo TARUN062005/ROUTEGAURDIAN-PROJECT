@@ -123,7 +123,7 @@ export const RiskIntelPanel = ({
   const evidenceState = intel.loading ? 'loading'
     : intel.error ? 'error'
     : !hasCompletedAnalysis ? 'unavailable'
-    : intel.degraded ? 'limited'
+    : intel.degraded || (intel.assessment && intel.assessment.coverage?.geography !== 'ok') ? 'limited'
     : 'complete';
   const routeAlerts = riskZones.length > 0 ? riskZones : allRoutes.flatMap(r => r.intelligence?.riskZones || []);
   const visibleRoutes = selectedRoutes.length > 0 ? selectedRoutes : allRoutes.slice(0, 3);
@@ -135,8 +135,8 @@ export const RiskIntelPanel = ({
 
   const tabs = [
     { id: 'zones',   label: `Threats${routeAlerts.length > 0 ? ` (${routeAlerts.length})` : ''}` },
-    { id: 'news',    label: `Intel${newsFeed.length > 0 ? ` (${newsFeed.length})` : ''}` },
-    { id: 'weather', label: `Weather${weatherBad.length > 0 ? ' ⚠' : ''}` },
+    { id: 'news',    label: `Sources${newsFeed.length > 0 ? ` (${newsFeed.length})` : ''}` },
+    { id: 'weather', label: `Weather / Outlook${weatherBad.length > 0 ? ' ⚠' : ''}` },
   ];
 
   if (intel.loading) {
@@ -144,9 +144,9 @@ export const RiskIntelPanel = ({
       <AnimatePresence>
         {isOpen && (
           <motion.div
-            initial={{ x: '100%', opacity: 0 }}
+            initial={{ x: '-100%', opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
-            exit={{ x: '100%', opacity: 0 }}
+            exit={{ x: '-100%', opacity: 0 }}
             transition={{ type: 'spring', stiffness: 290, damping: 30 }}
             className="rg-intel absolute right-0 top-0 bottom-0 z-[4010] flex flex-col overflow-hidden text-white"
             style={{
@@ -200,9 +200,9 @@ export const RiskIntelPanel = ({
       <AnimatePresence>
         {isOpen && (
           <motion.div
-            initial={{ x: '100%', opacity: 0 }}
+            initial={{ x: '-100%', opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
-            exit={{ x: '100%', opacity: 0 }}
+            exit={{ x: '-100%', opacity: 0 }}
             transition={{ type: 'spring', stiffness: 290, damping: 30 }}
             className="rg-intel absolute right-0 top-0 bottom-0 z-[4010] flex flex-col overflow-hidden text-white"
             style={{
@@ -264,9 +264,9 @@ export const RiskIntelPanel = ({
     <AnimatePresence>
       {isOpen && (
         <motion.div
-          initial={{ x: '100%', opacity: 0 }}
+          initial={{ x: '-100%', opacity: 0 }}
           animate={{ x: 0, opacity: 1 }}
-          exit={{ x: '100%', opacity: 0 }}
+          exit={{ x: '-100%', opacity: 0 }}
           transition={{ type: 'spring', stiffness: 290, damping: 30 }}
           className="rg-intel absolute right-0 top-0 bottom-0 z-[4010] flex flex-col overflow-hidden"
           style={{
@@ -339,7 +339,7 @@ export const RiskIntelPanel = ({
                 </p>
                 <p className="text-[12px] font-bold leading-snug line-clamp-4" style={{ color: 'var(--text-primary)' }}>
                   {intel.summary || (evidenceState === 'complete'
-                    ? 'Route corridor assessed. No significant threats detected.'
+                    ? 'No matching reports in this assessment.'
                     : evidenceState === 'limited'
                     ? 'Analysis completed with limited evidence — results may be incomplete.'
                     : 'No completed risk analysis is available for this route.')}
@@ -391,7 +391,7 @@ export const RiskIntelPanel = ({
                       style={{ background: 'rgba(34,197,94,0.1)' }}>
                       <Shield size={26} style={{ color: '#22C55E' }} />
                     </div>
-                    <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Corridor Clear</p>
+                    <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>No matching reports</p>
                     <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
                       No matching incidents were found along this corridor in the latest completed analysis.
                     </p>
@@ -642,7 +642,7 @@ export const RiskIntelPanel = ({
                       style={{ background: 'rgba(34,197,94,0.1)' }}>
                       <Shield size={26} style={{ color: '#22C55E' }} />
                     </div>
-                    <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Weather Clear</p>
+                    <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>No weather warnings reported</p>
                     <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
                       No significant weather hazards detected along this corridor.
                     </p>
@@ -670,7 +670,7 @@ export const RiskIntelPanel = ({
                 <div className="flex items-center gap-1.5 mb-1.5">
                   <TrendingUp size={11} style={{ color: '#22C55E' }} />
                   <span className="text-[9px] font-black uppercase tracking-wider" style={{ color: '#22C55E' }}>
-                    Safer Route Available
+                    Lower reported exposure
                   </span>
                 </div>
                 <p className="text-[11px] leading-relaxed mb-2.5" style={{ color: 'var(--text-secondary)' }}>
@@ -690,7 +690,7 @@ export const RiskIntelPanel = ({
                   onMouseEnter={e => e.currentTarget.style.background = '#15803d'}
                   onMouseLeave={e => e.currentTarget.style.background = '#16a34a'}
                 >
-                  Switch to Safer Route <ArrowRight size={10} />
+                  Switch route <ArrowRight size={10} />
                 </button>
               </div>
             </div>

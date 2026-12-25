@@ -45,6 +45,13 @@ const LocationInput = ({ placeholder, dotColor, query, setQuery, results, search
           value={query}
           aria-label={placeholder} placeholder={placeholder}
           onChange={e => setQuery(e.target.value)}
+          onKeyDown={event=>{
+            if(event.key==='Escape' && focused){event.stopPropagation();setActiveDropdown(null);}
+            if(event.key==='ArrowDown' && results.length){
+              event.preventDefault();
+              event.currentTarget.closest('.relative').querySelector('[data-place]')?.focus();
+            }
+          }}
           onFocus={() => setActiveDropdown(slot)}
           onBlur={onBlur}
           className="rg-input flex-1 text-sm font-medium min-w-0"
@@ -52,7 +59,7 @@ const LocationInput = ({ placeholder, dotColor, query, setQuery, results, search
         {searching
           ? <Loader2 size={13} className="animate-spin flex-shrink-0" style={{ color: colors.accent }} />
           : query.length > 0 && (
-            <button onClick={onClear} className="flex-shrink-0" style={{ color: 'var(--text-muted)' }}
+            <button aria-label={"Clear "+placeholder} onClick={onClear} className="flex-shrink-0" style={{ color: 'var(--text-muted)' }}
               onMouseEnter={e => e.currentTarget.style.color = '#EF4444'}
               onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}
             ><X size={13} /></button>
@@ -74,7 +81,19 @@ const LocationInput = ({ placeholder, dotColor, query, setQuery, results, search
               const firstName = loc.display_name.split(',')[0];
               const subtitle  = loc.display_name.split(',').slice(1, 3).join(',');
               return (
-                <button key={i}
+                <button key={i} data-place={i}
+                  onKeyDown={event=>{
+                    const el=event.currentTarget;
+                    if(event.key==='Escape'){
+                      event.stopPropagation();
+                      el.closest('.relative').querySelector('input')?.focus();
+                      setActiveDropdown(null);
+                    }
+                    if(['ArrowDown','ArrowUp'].includes(event.key)){
+                      event.preventDefault();
+                      (event.key==='ArrowDown'?el.nextElementSibling:el.previousElementSibling)?.focus();
+                    }
+                  }}
                   onMouseDown={e => e.preventDefault()}
                   onClick={() => onSelect(loc, slot)}
                   className="w-full text-left px-4 py-2.5 flex items-start gap-3 transition-colors"
@@ -216,7 +235,7 @@ const ConfirmedChip = ({ mode, displayName, originalName, onClear }) => {
 };
 
 // ── Main component ─────────────────────────────────────────────────────────────
-export const ShipmentCreationFlow = ({
+export const ShipmentCreationFlow = ({ departureField, onAsk,
   freightMode     = 'ship',
   onLocationSelect,
   onClearRoute,
@@ -232,7 +251,10 @@ export const ShipmentCreationFlow = ({
   // slotState[slot] = null | { status: 'resolving'|'picking'|'confirmed', options:[], originalName:'', chosen: locObj }
   const mkSlot = () => ({ query: '', results: [], searching: false, selected: null, slotState: null, error: null });
 
-  const slotFor = place => ({ ...mkSlot(), selected: place, query: place?.display_name?.split(',')[0] || '' });
+  const slotFor = place => ({ ...mkSlot(), selected: place,
+    slotState: needsRes && place.resolvedMode===freightMode
+      ? {status:'confirmed',chosen:place,options:[]} : null,
+    query: place?.display_name?.split(',')[0] || '' });
   const [src, setSrc] = useState(() => initialSource?slotFor(initialSource):{...mkSlot(),query:draft?.origin||''});
   const [dst, setDst] = useState(() => initialDest?slotFor(initialDest):{...mkSlot(),query:draft?.destination||''});
   const [activeDropdown, setActiveDropdown] = useState(null);
@@ -281,7 +303,8 @@ export const ShipmentCreationFlow = ({
     if (isSearchDisabled) return;
     const srcLoc = needsRes ? src.slotState.chosen : src.selected;
     const dstLoc = needsRes ? dst.slotState.chosen : dst.selected;
-    onLocationSelect(srcLoc, dstLoc);
+    onLocationSelect(needsRes?{...srcLoc,resolvedMode:freightMode}:srcLoc,
+      needsRes?{...dstLoc,resolvedMode:freightMode}:dstLoc);
   };
 
   // ── Location search fetch ─────────────────────────────────────────────────
@@ -521,10 +544,13 @@ export const ShipmentCreationFlow = ({
 
     return (
       <div className="flex flex-col gap-1.5">
+        <span className="place-caption">{isSource?'Origin':'Destination'}
+          {slot.selected && (!needsRes || confirmed) && <b>{!needsRes?'Address':isAir?'Airport':'Port'} resolved</b>}
+        </span>
         {/* Text input — hidden when confirmed in resolution mode */}
         {(!confirmed || !needsRes) && (
           <LocationInput
-            placeholder={label}
+            aria-label={label} placeholder={label}
             dotColor={dotColor}
             query={slot.query}
             setQuery={text => {
@@ -604,10 +630,10 @@ export const ShipmentCreationFlow = ({
     <div className="space-y-1.5" onClick={e => e.stopPropagation()}>
       {renderSlot('source')}
 
-      <div className="flex items-center gap-2">
+      <div className="swap-line flex items-center gap-2">
         <div className="flex-1 h-px" style={{ background: 'var(--border)' }} />
         <button
-          onClick={handleSwap}
+          aria-label="Swap origin and destination" onClick={handleSwap}
           disabled={!src.selected && !dst.selected}
           className="w-6 h-6 rounded-full flex items-center justify-center transition-all disabled:opacity-30"
           style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}
@@ -621,7 +647,9 @@ export const ShipmentCreationFlow = ({
       </div>
 
       {renderSlot('dest')}
+      {departureField}
 
+      <div className="planner-actions">
       <button
         onClick={handleSearchRoute}
         disabled={isSearchDisabled}
@@ -633,8 +661,10 @@ export const ShipmentCreationFlow = ({
           boxShadow: isSearchDisabled ? 'none' : '0 4px 12px rgba(0,194,255,0.25)',
         }}
       >
-        Compare routes
+        Calculate routes
       </button>
+      {onAsk && <button onClick={onAsk} type="button">Ask Routy</button>}
+      </div>
     </div>
   );
 };

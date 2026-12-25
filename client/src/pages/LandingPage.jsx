@@ -1,4 +1,4 @@
-import {Component,lazy,Suspense,useState,useEffect,useRef} from 'react';
+import {Component,lazy,Suspense,useState,useEffect} from 'react';
 import {Link,useNavigate} from 'react-router-dom';
 import {Compass,ArrowRight} from 'lucide-react';
 import axios from 'axios';
@@ -15,18 +15,18 @@ class ChartFallback extends Component {
  render(){return this.state.failed?null:this.props.children;}
 }
 function Chart({active}){
- const ref=useRef(null);
+
  const [visible,show]=useState(false);
  useEffect(()=>{
    const query=matchMedia('(prefers-reduced-motion: reduce), (max-width: 640px)');
    if(navigator.connection?.saveData||navigator.deviceMemory<4||!document.createElement('canvas').getContext('webgl2'))return;
-   const observer=new IntersectionObserver(([entry])=>show(entry.isIntersecting&&!query.matches));
-   const watch=()=>{observer.disconnect();observer.observe(ref.current);};
+
+   const watch=()=>show(!query.matches);
    watch();query.addEventListener('change',watch);
-   return ()=>{query.removeEventListener('change',watch);observer.disconnect();};
+   return ()=>{query.removeEventListener('change',watch);};
  },[]);
- return <div ref={ref} className="chart" role="img" aria-label={'Example freight routes. '+examples[active]}>
- <div className="poster"/>{visible&&<ChartFallback><Suspense fallback={null}><Globe active={active}/></Suspense></ChartFallback>}
+ return <div className="chart" role="img" aria-label={'Example freight routes. '+examples[active]}>
+ <div className="poster"/><div className="bearing-ring" aria-hidden="true"/>{visible&&<ChartFallback><Suspense fallback={null}><Globe active={active}/></Suspense></ChartFallback>}
  </div>
 }
 export default function LandingPage(){
@@ -64,8 +64,8 @@ export default function LandingPage(){
 
  return <main className="chart-home">
  <header><strong><Compass/>RouteGuardian</strong><a href="#reports">Incident reports</a><Link to="/auth">Sign in</Link></header>
- <section className="chart-hero"><div><h1>Which route is worth the extra time?</h1>
- <p>Compare road, sea and air routes. See where weather or nearby incidents could change your plan, and where evidence is missing.</p>
+ <section className="chart-hero"><div><h1>Compare routes.<br/><em>Understand risk.</em></h1>
+ <p>Plan by road, sea or air with weather, incident reports and clear coverage gaps.</p>
  <Link className="primary" to="/auth">Open dashboard <ArrowRight size={18}/></Link>
  <div className="example-ports"><h2>Example passages</h2>{examples.map((name,i)=><button key={name} onClick={()=>setActivePreset(i)} aria-pressed={i===activePreset}>
  <i style={{background:routeColors[i]}}/>{name}<span>{['Sea','Road','Air'][i]}</span></button>)}</div>

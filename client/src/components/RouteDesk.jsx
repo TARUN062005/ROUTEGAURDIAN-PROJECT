@@ -28,7 +28,7 @@ export default function RouteDesk({ routes, status, onLoad, onPlan, onChat }) {
     <div className="desk-title"><h1>Plan a route</h1>
       <button aria-label="Minimize planner" onClick={()=>setCompact(true)}><X size={18}/></button>
     </div>
-    <button className="desk-plan" onClick={onPlan}>Choose origin and destination <ArrowRight size={18}/></button>
+    <button className="desk-plan" onClick={onPlan}>Open route planner <ArrowRight size={18}/></button>
     <button className="desk-assist" onClick={onChat}><MessagesSquare size={18}/>Ask Routy</button>
     <div className="desk-recent">
       <h2>{status==='offline' ? 'Local history' : 'Recent shipments'}</h2>

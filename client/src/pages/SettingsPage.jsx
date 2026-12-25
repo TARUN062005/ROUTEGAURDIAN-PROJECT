@@ -262,7 +262,7 @@ const SettingsPage = () => {
             {activeSection === 'appearance' && (
               <section className="passage-theme">
                 <h2>Appearance</h2>
-                <p>Dark chart theme</p>
+                <p>Dark mode is active.</p>
                 <p>Light and system themes are unavailable.</p>
               </section>
             )}
@@ -640,7 +640,7 @@ const SettingsPage = () => {
                           disabled={deleteConfirmInput !== 'DELETE' || deleteLoading}
                           className="px-5 py-2 bg-[#FF5C7A] hover:bg-[#ff7a93] disabled:opacity-35 text-[#081120] font-black text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-md shadow-red-500/10"
                         >
-                          {deleteLoading ? 'Deleting...' : 'Confirm Destruction'}
+                          {deleteLoading ? 'Deleting...' : 'Delete account'}
                         </button>
                       </div>
                     </div>

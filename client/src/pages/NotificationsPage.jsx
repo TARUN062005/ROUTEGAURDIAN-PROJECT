@@ -8,7 +8,15 @@ import {
   Clock, ExternalLink, Globe, RefreshCw, Search, X,
   FileText, MapPin, Filter, Calendar
 } from "lucide-react";
-import { getFallbackImage } from "../lib/imageUtils";
+import {stamp} from '../lib/routeOptions';
+
+function ReportImage({report}){
+  const [failed,setFailed]=useState(false);
+  return !failed && report.image_url?.startsWith('https://')
+    ? <img src={report.image_url} alt="" loading="lazy" referrerPolicy="no-referrer"
+        className="w-full h-full object-cover" onError={()=>setFailed(true)}/>
+    : <div className="report-placeholder">{report.category || 'Global report'}</div>;
+}
 import API_BASE from "../lib/apiBase";
 
 const BASE_URL = API_BASE;
@@ -47,27 +55,20 @@ const getCategoryBadgeStyle = (category) => {
   return { bg: 'rgba(16, 185, 129, 0.12)', text: '#10b981', border: 'rgba(16, 185, 129, 0.25)' };
 };
 
-const formatDate = (dateString) => {
-  if (!dateString) return "-";
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return "-";
-  const now = new Date();
-  const diffMs = now - date;
-  const diffMins = Math.floor(diffMs / 60000);
-  const diffHours = Math.floor(diffMs / 3600000);
-  const diffDays = Math.floor(diffMs / 86400000);
-  if (diffMins < 1) return "Just now";
-  if (diffMins < 60) return `${diffMins}m ago`;
-  if (diffHours < 24) return `${diffHours}h ago`;
-  if (diffDays < 7) return `${diffDays}d ago`;
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-};
+
 
 const NotificationsPage = () => {
   const [loading, setLoading] = useState(true);
   const [feed,setFeed]=useState(null);
   const [alerts, setAlerts] = useState([]);
   const [openAlert, setOpenAlert] = useState(null);
+  const reportDialog = React.useRef(null);
+  useEffect(()=>{
+    if(!openAlert)return;
+    const dialog=reportDialog.current;
+    dialog.showModal();
+    return ()=>dialog.close();
+  },[openAlert]);
   const [modalContent, setModalContent] = useState("");
   const [modalContentLoading, setModalContentLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -85,7 +86,7 @@ const NotificationsPage = () => {
       setModalContent(alert.title);
       return;
     }
-    
+
     try {
       setModalContentLoading(true);
       const res = await axios.get(`${BASE_URL}/api/ai/article-content`, {
@@ -207,7 +208,7 @@ const NotificationsPage = () => {
   return (
     <div className="min-h-full py-8 px-4 sm:px-6 lg:px-8 bg-[#081120] text-[#F3F6FA] flex justify-center items-start">
       <div className="w-full max-w-6xl space-y-8">
-        
+
         {/* Title Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/5 pb-6">
           <div>
@@ -218,7 +219,7 @@ const NotificationsPage = () => {
             <p className="text-sm mt-1 text-[#9AA7B5]">
               Route assessments use reports near the selected path.
             </p>
-            <FeedStatus feed={feed}/>
+            {(!loading || alerts.length>0) && <FeedStatus feed={feed}/>}
           </div>
           <button
             onClick={fetchAlerts}
@@ -232,7 +233,7 @@ const NotificationsPage = () => {
         <p>Global reports may not affect your route.</p>
         {/* SECTION 1: Summary Cards */}
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-300">
-          <strong>{stats.total} reports</strong>
+          {loading && !alerts.length ? <span role="status" className="loading-count">Loading reports</span> : <strong>{stats.total} {stats.total===1?'report':'reports'}</strong>}
           {stats.total > 0 && ['critical','high','moderate'].map(level => (
             <button key={level} type="button" onClick={() => setSelectedSeverity(level)}
               className="capitalize hover:underline">{level} · {stats[level]}</button>
@@ -242,7 +243,7 @@ const NotificationsPage = () => {
         <details className="feed-filter" open={window.innerWidth>=768}><summary>Search and filters</summary>
         <div className="bg-[#101826] border border-white/5 rounded-2xl p-5 shadow-xl space-y-4">
           <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
-            
+
             {/* Search Input */}
             <div className="relative flex-1">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#7C8A99]" size={15} />
@@ -257,7 +258,7 @@ const NotificationsPage = () => {
 
             {/* Filter Dropdowns & Severity buttons */}
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              
+
               {/* Category Dropdown */}
               <div className="relative flex items-center">
                 <Filter size={13} className="absolute left-3.5 text-[#7C8A99]" />
@@ -364,7 +365,7 @@ const NotificationsPage = () => {
             <AnimatePresence>
               {filteredAlerts.map((n, idx) => {
                 const domain = n.source_url ? getDomain(n.source_url) : "";
-                const faviconUrl = domain ? `https://www.google.com/s2/favicons?sz=64&domain=${domain}` : null;
+
                 const catStyle = getCategoryBadgeStyle(n.category);
                 const sevConf = SEV_CONFIG[n.severity?.toUpperCase()] || SEV_CONFIG.UNKNOWN;
 
@@ -387,22 +388,13 @@ const NotificationsPage = () => {
                   >
                     {/* Cover / Icon Header */}
                     <div className="relative h-44 overflow-hidden bg-[#0B1220] border-b border-white/5">
-                      <img
-                        src={n.image_url || getFallbackImage(n.category)}
-                        alt={n.title}
-                        loading="lazy"
-                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                        onError={(e) => {
-                          e.currentTarget.onerror = null;
-                          e.currentTarget.src = getFallbackImage(n.category);
-                        }}
-                      />
+                      <ReportImage key={n.image_url} report={n}/>
                       <div className="absolute top-3 right-3 z-10">
                         <span
                           className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full shadow-lg border"
                           style={{ background: sevConf.bg, color: sevConf.color, borderColor: sevConf.border, backdropFilter: "blur(4px)" }}
                         >
-                          {n.severity}
+                          <sevConf.icon size={13} aria-hidden="true"/> {n.severity || "Unknown"}
                         </span>
                       </div>
                     </div>
@@ -411,24 +403,14 @@ const NotificationsPage = () => {
                     <div className="p-5 flex-1 flex flex-col justify-between gap-4">
                       <div className="space-y-2.5">
                         <div className="flex justify-between items-center gap-2 text-[10px] text-[#7C8A99] font-bold">
-                          <span 
+                          <span
                             className="capitalize px-2 py-0.5 rounded border text-[10px] font-black tracking-wide"
                             style={{ backgroundColor: catStyle.bg, color: catStyle.text, borderColor: catStyle.border }}
                           >
                             {n.category || "General"}
                           </span>
                           <div className="flex items-center gap-1.5 truncate max-w-[150px]">
-                            {faviconUrl ? (
-                              <img
-                                src={faviconUrl}
-                                alt={n.source}
-                                className="w-3.5 h-3.5 rounded-sm flex-shrink-0"
-                                onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                              />
-                            ) : (
-                              <Globe size={11} className="text-[#7C8A99] flex-shrink-0" />
-                            )}
-                            <span className="truncate">{n.source || "Geo Engine"}</span>
+                            <Globe size={13}/><span className="truncate">{domain || n.source || 'Source unavailable'}</span>
                           </div>
                         </div>
 
@@ -436,6 +418,7 @@ const NotificationsPage = () => {
                           {n.title}
                         </h3>
 
+                        <p className="relevance">Global report. Proximity to your route has not been checked.</p>
                         {n.summary && (
                           <p className="text-xs text-[#9AA7B5] line-clamp-3 leading-relaxed">
                             {n.summary}
@@ -444,28 +427,14 @@ const NotificationsPage = () => {
                       </div>
 
                       <div className="space-y-3 pt-3 border-t border-white/5">
-                        {/* Country / Region */}
-                        <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-405">
-                          <MapPin size={11} className="text-[#00C2FF] flex-shrink-0" />
-                          <span className="truncate text-slate-400">{n.country || 'Global waters/transit'}</span>
+                        <div className="report-meta">
+                          <span>{stamp(n.published || n.published_at,true)}</span>
+                          {n.country && <span>{n.country}</span>}
+                          {Number.isFinite(n.confidence) && <span>Match {n.confidence.toFixed(2)}</span>}
+                          {Number.isFinite(n.intensity) && <span>Impact {Math.round(n.intensity*100)}%</span>}
                         </div>
-
-                        {/* Metrics: Date, Accuracy, Impact */}
-                        <div className="grid grid-cols-3 gap-1.5 text-[9px] text-[#7C8A99] font-bold leading-none bg-[#0B1220] p-2 rounded-xl border border-white/5">
-                          <div className="flex flex-col gap-1 text-left">
-                            <span className="text-[7px] uppercase text-slate-500 font-black">Date</span>
-                            <span className="truncate text-white">{formatDate(n.published)}</span>
-                          </div>
-                          <div className="flex flex-col gap-1 text-center border-l border-white/5">
-                            <span className="text-[7px] uppercase text-slate-500 font-black">Match score</span>
-                            <span className="text-cyan-400 font-extrabold">{n.confidence != null ? Number(n.confidence).toFixed(2) : 'N/A'}</span>
-                          </div>
-                          <div className="flex flex-col gap-1 text-right border-l border-white/5">
-                            <span className="text-[7px] uppercase text-slate-500 font-black">Impact</span>
-                            <span className="text-amber-400 font-extrabold">{n.intensity != null ? `${Math.round(n.intensity * 100)}%` : 'N/A'}</span>
-                          </div>
-                        </div>
-
+                      </div>
+                      <div>
                         <div className="flex gap-2">
                           <button
                             onClick={(e) => { e.stopPropagation(); handleOpenAlert(n); }}
@@ -498,7 +467,7 @@ const NotificationsPage = () => {
         {/* SECTION 4: Alert Details Modal */}
         <AnimatePresence>
           {openAlert && (
-            <div className="fixed inset-0 z-[5000] flex items-center justify-center p-4">
+            <dialog ref={reportDialog} onCancel={()=>setOpenAlert(null)} aria-label="Incident report" className="bg-transparent text-white w-full h-full m-auto fixed inset-0 z-[5000] flex items-center justify-center p-4">
               {/* Backdrop */}
               <motion.div
                 initial={{ opacity: 0 }}
@@ -507,7 +476,7 @@ const NotificationsPage = () => {
                 className="fixed inset-0 bg-black/80 backdrop-blur-sm"
                 onClick={() => setOpenAlert(null)}
               />
-              
+
               {/* Modal Container */}
               <motion.div
                 initial={{ opacity: 0, scale: 0.95, y: 16 }}
@@ -529,7 +498,7 @@ const NotificationsPage = () => {
                         {(() => {
                           const catStyle = getCategoryBadgeStyle(openAlert.category);
                           return (
-                            <span 
+                            <span
                               className="text-[9px] font-black uppercase px-2 py-0.5 rounded border"
                               style={{ backgroundColor: catStyle.bg, color: catStyle.text, borderColor: catStyle.border }}
                             >
@@ -555,7 +524,7 @@ const NotificationsPage = () => {
                     </div>
                   </div>
                   <button
-                    onClick={() => setOpenAlert(null)}
+                    aria-label="Close report" onClick={() => setOpenAlert(null)}
                     className="p-1.5 rounded-xl bg-white/5 border border-white/5 text-[#9AA7B5] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                   >
                     <X size={15} />
@@ -565,15 +534,7 @@ const NotificationsPage = () => {
                 {/* Modal Body (Scrollable) */}
                 <div className="p-6 overflow-y-auto space-y-6 flex-1 custom-scrollbar">
                   <div className="rounded-xl overflow-hidden border border-white/5 bg-[#0B1220]">
-                    <img
-                      src={openAlert.image_url || getFallbackImage(openAlert.category)}
-                      alt="News Cover"
-                      className="w-full h-56 object-cover"
-                      onError={(e) => {
-                        e.currentTarget.onerror = null;
-                        e.currentTarget.src = getFallbackImage(openAlert.category);
-                      }}
-                    />
+                    <ReportImage key={openAlert.image_url} report={openAlert}/>
                   </div>
 
                   {/* Geopolitical Briefing Description */}
@@ -680,7 +641,7 @@ const NotificationsPage = () => {
                   )}
                 </div>
               </motion.div>
-            </div>
+            </dialog>
           )}
         </AnimatePresence>
 
