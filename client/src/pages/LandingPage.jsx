@@ -15,17 +15,9 @@ class ChartFallback extends Component {
 }
 function Chart(){
 
- const [visible,show]=useState(false);
- useEffect(()=>{
-   const query=matchMedia('(prefers-reduced-motion: reduce), (max-width: 640px)');
-   if(navigator.connection?.saveData||navigator.deviceMemory<4||!document.createElement('canvas').getContext('webgl2'))return;
-
-   const watch=()=>show(!query.matches);
-   watch();query.addEventListener('change',watch);
-   return ()=>{query.removeEventListener('change',watch);};
- },[]);
- return <div className="chart" role="img" aria-label="World globe">
- <div className="poster"/><div className="bearing-ring" aria-hidden="true"/>{visible&&<ChartFallback><Suspense fallback={null}><Globe/></Suspense></ChartFallback>}
+ const [visible]=useState(()=>!navigator.connection?.saveData && !!document.createElement('canvas').getContext('webgl2'));
+ return <div className="chart" aria-label="Sample freight network">
+ <div className="poster"/>{visible&&<ChartFallback><Suspense fallback={null}><Globe/></Suspense></ChartFallback>}
  </div>
 }
 export default function LandingPage(){
@@ -61,16 +53,22 @@ export default function LandingPage(){
 
 
  return <main className="chart-home">
- <header><strong><Compass/>RouteGuardian</strong><a href="#reports">Incident reports</a><Link to="/auth">Sign in</Link></header>
- <section className="chart-hero"><div><h1>Compare routes.<br/><em>Understand risk.</em></h1>
- <p>Plan by road, sea or air with weather, incident reports and clear coverage gaps.</p>
- <Link className="primary" to="/auth">Open dashboard <ArrowRight size={18}/></Link>
+ <header><strong><Compass/>RouteGuardian</strong>
+ <nav><a href="#preview">Intelligence preview</a><a href="#reports">Incident reports</a><a href="#sources">Data sources</a></nav>
+ <Link to="/auth">Sign in</Link><Link className="primary" to="/auth">Open dashboard <ArrowRight size={16}/></Link></header>
+ <section id="preview" className="chart-hero"><div className="hero-copy">
+ <h1>Which route is worth the extra time?</h1>
+ <p>Compare freight routes by road, sea and air. Weigh travel time against weather and reported disruptions along each route.</p>
+ <div className="hero-actions"><Link className="primary" to="/auth">Open dashboard <ArrowRight size={17}/></Link>
+ <a href="#reports">Explore reports</a></div>
+ <div className="passage-key"><span>Road</span>Truck routes <span>Sea</span>Shipping lanes <span>Air</span>Air corridors</div>
+ <p className="sample-note">Sample passages · Mumbai to Singapore, Chennai to Dubai and Rotterdam to Singapore. Risk markers and rotation speed are illustrative.</p>
  </div><Chart/></section>
  <section id="reports"><h2>Incident reports</h2>
  {fetchingIncidents?<p role="status">Checking reports...</p>:<FeedStatus feed={feed}/>}
  {incidents.map((item,i)=><article key={i}><time>{stamp(item.published_at)}</time><h3>{item.headline}</h3>
  {item.source_url?.startsWith('https://')?<a href={item.source_url} rel="noreferrer" target="_blank">{item.publisher||'Open report'}</a>:item.publisher}</article>)}
  </section>
- <footer>Save a shipment to revisit the assessment later. <Link to="/auth">Plan a route</Link></footer>
+ <footer id="sources">Earth imagery by <a href="https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/">NASA Earth Observatory, Black Marble (2016)</a> and Natural Earth. <Link to="/auth">Plan a route</Link></footer>
  </main>
 }

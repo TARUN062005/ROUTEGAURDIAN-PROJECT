@@ -1,3 +1,4 @@
+import {rememberReports} from '../lib/routeReports';
 import {createPortal} from 'react-dom';
 import {useOutletContext} from 'react-router-dom';
 import PassageStrip from '../components/PassageStrip';
@@ -288,6 +289,7 @@ const Dashboard = () => {
   const [track,setTrack] = useState(null);
   const activeRoute    = allRoutes[activeRouteIndex] || allRoutes[0];
   const intel          = activeRoute?.intelligence;
+  useEffect(()=>{rememberReports(user?.id,intel?.events)},[user?.id,intel?.events]);
   const saveKey = selectedSource && selectedDest && activeRoute ? `${departure}-${queueKey}-${activeRouteIndex}-${selectedSource.lat}-${selectedSource.lon ?? selectedSource.lng}-${selectedDest.lat}-${selectedDest.lon ?? selectedDest.lng}-${freightMode}-${intel?.assessment?.assessmentId || activeRoute.distance}` : null;
   const syncState = saveStates[saveKey];
   const saved = syncState === 'Saved' || syncState === 'Already saved';

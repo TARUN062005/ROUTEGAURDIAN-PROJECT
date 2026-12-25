@@ -12,6 +12,7 @@ import "./styles/product.css";
 import "./styles/passage.css";
 import "./styles/atlas.css";
 import "./styles/logistics.css";
+import "./styles/intelligence.css";
 
 
 const applyTheme = (themeId) => {

@@ -1,3 +1,5 @@
+import {reportLinks} from '../lib/routeReports';
+import {useAuth} from '../lib/auth/hooks/useAuth';
 import FeedStatus from '../components/FeedStatus';
 import React, { useEffect, useMemo, useState } from "react";
 import axios from "axios";
@@ -5,8 +7,8 @@ import toast from "react-hot-toast";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Bell, Loader2, ShieldAlert, AlertTriangle, AlertCircle,
-  Clock, ExternalLink, Globe, RefreshCw, Search, X,
-  FileText, MapPin, Filter, Calendar
+  ExternalLink, RefreshCw, Search, X,
+  MapPin
 } from "lucide-react";
 import {stamp} from '../lib/routeOptions';
 
@@ -15,7 +17,7 @@ function ReportImage({report}){
   return !failed && report.image_url?.startsWith('https://')
     ? <img src={report.image_url} alt="" loading="lazy" referrerPolicy="no-referrer"
         className="w-full h-full object-cover" onError={()=>setFailed(true)}/>
-    : <div className="report-placeholder">{report.category || 'Global report'}</div>;
+    : <div className="report-placeholder"><ShieldAlert size={28}/>{report.category || 'Global report'}</div>;
 }
 import API_BASE from "../lib/apiBase";
 
@@ -57,7 +59,11 @@ const getCategoryBadgeStyle = (category) => {
 
 
 
+const publisher = a => getDomain(a.source_url) || a.source || "";
 const NotificationsPage = () => {
+  const {user}=useAuth();
+  const links=reportLinks(user?.id);
+  const [routeOnly,setRouteOnly]=useState(false);
   const [loading, setLoading] = useState(true);
   const [feed,setFeed]=useState(null);
   const [alerts, setAlerts] = useState([]);
@@ -72,6 +78,8 @@ const NotificationsPage = () => {
   const [modalContent, setModalContent] = useState("");
   const [modalContentLoading, setModalContentLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [source,setSource]=useState("");
+  const [page,setPage]=useState(1);
   const [selectedSeverity, setSelectedSeverity] = useState("all");
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [selectedDateRange, setSelectedDateRange] = useState("all");
@@ -79,7 +87,12 @@ const NotificationsPage = () => {
   const activeSev = openAlert ? (SEV_CONFIG[openAlert.severity?.toUpperCase()] || SEV_CONFIG.UNKNOWN) : null;
   const ThreatIcon = activeSev?.icon;
 
+  const articleRequest=React.useRef(null);
   const handleOpenAlert = async (alert) => {
+    articleRequest.current?.abort();
+    const request=new AbortController();
+    articleRequest.current=request;
+    setModalContentLoading(false);
     setOpenAlert(alert);
     setModalContent("");
     if (!alert.source_url) {
@@ -90,7 +103,7 @@ const NotificationsPage = () => {
     try {
       setModalContentLoading(true);
       const res = await axios.get(`${BASE_URL}/api/ai/article-content`, {
-        params: { url: alert.source_url, title: alert.title }
+        signal: request.signal, params: { url: alert.source_url, title: alert.title }
       });
       if (res.data?.success) {
         setModalContent(res.data.text);
@@ -98,9 +111,9 @@ const NotificationsPage = () => {
         setModalContent(alert.title);
       }
     } catch {
-      setModalContent(alert.title);
+      if (!request.signal.aborted) setModalContent(alert.title);
     } finally {
-      setModalContentLoading(false);
+      if (!request.signal.aborted) setModalContentLoading(false);
     }
   };
 
@@ -172,7 +185,7 @@ const NotificationsPage = () => {
       // 2. Severity
       const matchSeverity =
         selectedSeverity === "all" ||
-        a.severity?.toUpperCase() === selectedSeverity.toUpperCase();
+        (SEV_CONFIG[a.severity?.toUpperCase()] ? a.severity.toUpperCase() : 'UNKNOWN') === selectedSeverity;
 
       // 3. Category
       const matchCategory =
@@ -182,288 +195,89 @@ const NotificationsPage = () => {
       // 4. Date Range
       const matchDate = (() => {
         if (selectedDateRange === "all") return true;
-        if (!a.published) return false;
-        const pubDate = new Date(a.published);
+        if (!(a.published || a.published_at)) return false;
+        const pubDate = new Date(a.published || a.published_at);
         const now = new Date();
         const diffMs = now - pubDate;
         if (selectedDateRange === "24h") return diffMs <= 24 * 60 * 60 * 1000;
-        if (selectedDateRange === "7d") return diffMs <= 7 * 24 * 60 * 60 * 1000;
-        if (selectedDateRange === "30d") return diffMs <= 30 * 24 * 60 * 60 * 1000;
+        if (selectedDateRange === "48h") return diffMs <= 48 * 60 * 60 * 1000;
+
         return true;
       })();
 
-      return matchQuery && matchSeverity && matchCategory && matchDate;
+      return (!routeOnly || links?.has(a.source_url)) && (!source || source===publisher(a)) && matchQuery && matchSeverity && matchCategory && matchDate;
     });
-  }, [alerts, searchQuery, selectedSeverity, selectedCategory, selectedDateRange]);
+  }, [alerts, links, routeOnly, source, searchQuery, selectedSeverity, selectedCategory, selectedDateRange]);
 
-  // Compute stats
-  const stats = useMemo(() => {
-    let total = alerts.length;
-    let critical = alerts.filter((a) => a.severity === "CRITICAL").length;
-    let high = alerts.filter((a) => a.severity === "HIGH").length;
-    let moderate = alerts.filter((a) => a.severity === "MODERATE").length;
-    return { total, critical, high, moderate };
-  }, [alerts]);
-
+  const sources=[...new Set(alerts.map(publisher).filter(Boolean))].sort();
+  const pages=Math.max(1,Math.ceil(filteredAlerts.length/6));
+  const current=Math.min(page,pages);
+  const offset=(current-1)*6;
+  const reset=()=>{
+    setPage(1);setRouteOnly(false);setSource('');setSearchQuery('');setSelectedSeverity('all');
+    setSelectedCategory('all');setSelectedDateRange('all');
+  };
   return (
-    <div className="min-h-full py-8 px-4 sm:px-6 lg:px-8 bg-[#081120] text-[#F3F6FA] flex justify-center items-start">
-      <div className="w-full max-w-6xl space-y-8">
-
-        {/* Title Header */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/5 pb-6">
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-[0.28em] text-[#00C2FF] mb-1">
-              Intelligence Feed
-            </p>
-            <h1 className="text-3xl font-black tracking-tight text-white">Risk alerts</h1>
-            <p className="text-sm mt-1 text-[#9AA7B5]">
-              Route assessments use reports near the selected path.
-            </p>
-            {(!loading || alerts.length>0) && <FeedStatus feed={feed}/>}
+    <div className="alert-view">
+      <div className="alert-content">
+        <div className="alert-heading">
+          <div><h1>Risk Alerts</h1>
+            {loading ? <p role="status">Checking reports…</p> : <><span>{alerts.length} global reports</span><FeedStatus feed={feed}/></>}
           </div>
-          <button
-            onClick={fetchAlerts}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-[#101826] border border-white/5 hover:border-[#00C2FF]/30 text-white hover:bg-[#101826]/80 transition-all cursor-pointer shadow-md self-start md:self-auto"
-          >
-            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            <span>Refresh Feed</span>
-          </button>
+          <button disabled={loading} onClick={()=>fetchAlerts()}><RefreshCw size={15}/>Refresh feed</button>
         </div>
-
-        <p>Global reports may not affect your route.</p>
-        {/* SECTION 1: Summary Cards */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-300">
-          {loading && !alerts.length ? <span role="status" className="loading-count">Loading reports</span> : <strong>{stats.total} {stats.total===1?'report':'reports'}</strong>}
-          {stats.total > 0 && ['critical','high','moderate'].map(level => (
-            <button key={level} type="button" onClick={() => setSelectedSeverity(level)}
-              className="capitalize hover:underline">{level} · {stats[level]}</button>
-          ))}
+        <div className="alert-counts">
+          {!loading && ['Critical','High','Moderate','Low','Unknown'].map(label=>{
+            const level=label.toUpperCase(), {color,icon:Icon}=SEV_CONFIG[level];
+            const count=alerts.filter(a=>(SEV_CONFIG[a.severity?.toUpperCase()]?a.severity.toUpperCase():'UNKNOWN')===level).length;
+            return (count>0 || level!=='UNKNOWN') && <button key={level} style={{'--level':color}}
+              aria-pressed={selectedSeverity===level} onClick={()=>{setPage(1);setSelectedSeverity(selectedSeverity===level?'all':level)}}>
+              <Icon size={13}/>{label}: {count}</button>;
+          })}
         </div>
-
-        <details className="feed-filter" open={window.innerWidth>=768}><summary>Search and filters</summary>
-        <div className="bg-[#101826] border border-white/5 rounded-2xl p-5 shadow-xl space-y-4">
-          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
-
-            {/* Search Input */}
-            <div className="relative flex-1">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#7C8A99]" size={15} />
-              <input
-                type="text"
-                aria-label="Search incidents" placeholder="Location, title or source"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 bg-[#0B1220] border border-white/5 rounded-xl text-sm font-medium text-white placeholder-[#7C8A99] focus:outline-none focus:border-[#00C2FF] focus:ring-1 focus:ring-[#00C2FF]/20 transition-all duration-200"
-              />
-            </div>
-
-            {/* Filter Dropdowns & Severity buttons */}
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-
-              {/* Category Dropdown */}
-              <div className="relative flex items-center">
-                <Filter size={13} className="absolute left-3.5 text-[#7C8A99]" />
-                <select
-                  aria-label="Category" value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="appearance-none pl-9 pr-8 py-2.5 bg-[#0B1220] border border-white/5 rounded-xl text-xs font-bold text-white transition-all focus:outline-none focus:border-[#00C2FF] cursor-pointer"
-                >
-                  <option value="all">All Categories</option>
-                  {categories.map((c) => (
-                    <option key={c} value={c} className="capitalize bg-[#0B1220]">
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Date Range Dropdown */}
-              <div className="relative flex items-center">
-                <Calendar size={13} className="absolute left-3.5 text-[#7C8A99]" />
-                <select
-                  aria-label="Date range" value={selectedDateRange}
-                  onChange={(e) => setSelectedDateRange(e.target.value)}
-                  className="appearance-none pl-9 pr-8 py-2.5 bg-[#0B1220] border border-white/5 rounded-xl text-xs font-bold text-white transition-all focus:outline-none focus:border-[#00C2FF] cursor-pointer"
-                >
-                  <option value="all">All Time</option>
-                  <option value="24h">Last 24 Hours</option>
-                  <option value="7d">Last 7 Days</option>
-                  <option value="30d">Last 30 Days</option>
-                </select>
-              </div>
-
-              {/* Severity Quick Toggles */}
-              <div className="flex flex-wrap gap-1 bg-[#0B1220] border border-white/5 rounded-xl p-1">
-                {["all", "CRITICAL", "HIGH", "MODERATE", "LOW"].map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => setSelectedSeverity(s)}
-                    className="px-2 py-2 rounded-lg text-xs font-bold transition-all capitalize cursor-pointer"
-                    style={{
-                      background: selectedSeverity === s ? "#101826" : "transparent",
-                      color: selectedSeverity === s ? "#00C2FF" : "#9AA7B5",
-                    }}
-                  >
-                    {s === "all" ? "All" : s.toLowerCase()}
-                  </button>
-                ))}
-              </div>
-
-            </div>
-          </div>
+        <div className="alert-tools" onChange={()=>setPage(1)}>
+          <label><Search size={16}/><input type="search" aria-label="Search reports" placeholder="Search incidents, countries or ports" value={searchQuery} onChange={e=>setSearchQuery(e.target.value)}/></label>
+          <select aria-label="Category" value={selectedCategory} onChange={e=>setSelectedCategory(e.target.value)}>
+            <option value="all">All categories</option>{categories.map(c=><option key={c}>{c}</option>)}
+          </select>
+          <select aria-label="Severity" value={selectedSeverity} onChange={e=>setSelectedSeverity(e.target.value)}>
+            <option value="all">All severities</option>{Object.keys(SEV_CONFIG).map(c=><option key={c}>{c}</option>)}
+          </select>
+          <select aria-label="Source" value={source} onChange={e=>setSource(e.target.value)}>
+            <option value="">All sources</option>{sources.map(c=><option key={c}>{c}</option>)}
+          </select>
+          <div>{['24h','48h','all'].map(t=><button key={t} aria-pressed={t===selectedDateRange}
+            onClick={()=>{setPage(1);setSelectedDateRange(t)}}>{t==='all'?'All':t}</button>)}</div>
+          <button onClick={reset}>Reset</button>
+          {links && <button className="route-only" role="switch" aria-checked={routeOnly} onClick={()=>{setPage(1);setRouteOnly(!routeOnly)}}>Last assessed route</button>}
         </div>
-
-        </details>
-        {loading && alerts.length === 0 ? (
-          <div className="report-rows">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={`skeleton-${i}`} className="bg-[#101826] border border-white/5 rounded-2xl overflow-hidden flex flex-col h-[400px] animate-pulse">
-                <div className="h-44 bg-[#0B1220] flex items-center justify-center border-b border-white/5">
-                  <Globe size={28} className="text-white/5" />
-                </div>
-                <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                  <div className="space-y-3">
-                    <div className="flex justify-between items-center gap-2">
-                      <div className="h-4 w-16 bg-white/5 rounded" />
-                      <div className="h-3 w-24 bg-white/5 rounded" />
-                    </div>
-                    <div className="h-5 w-full bg-white/5 rounded" />
-                    <div className="h-5 w-3/4 bg-white/5 rounded" />
-                    <div className="space-y-2 pt-2">
-                      <div className="h-3 w-full bg-white/5 rounded" />
-                      <div className="h-3 w-full bg-white/5 rounded" />
-                      <div className="h-3 w-2/3 bg-white/5 rounded" />
-                    </div>
-                  </div>
-                  <div className="space-y-3 pt-3 border-t border-white/5">
-                    <div className="flex justify-between items-center">
-                      <div className="h-3 w-20 bg-white/5 rounded" />
-                      <div className="h-3 w-16 bg-white/5 rounded" />
-                    </div>
-                    <div className="flex gap-2">
-                      <div className="flex-1 h-9 bg-white/5 rounded-xl" />
-                      <div className="flex-1 h-9 bg-white/5 rounded-xl" />
-                    </div>
+        <div className="incident-grid" aria-busy={loading}>
+          {loading ? Array.from({length:6},(_,i)=><div key={i} className="alert-skeleton"/>) :
+            filteredAlerts.slice(offset,offset+6).map((n,i)=>{
+              const level=SEV_CONFIG[n.severity?.toUpperCase()]?n.severity.toUpperCase():'UNKNOWN';
+              const {icon:Icon,color}=SEV_CONFIG[level];
+              return <article key={n.id || (n.source_url || n.title)+i} style={{'--level':color}}>
+                <div className="incident-top">
+                  <div className="incident-photo"><ReportImage key={n.image_url} report={n}/></div>
+                  <div>
+                    <div className="incident-byline"><span>{publisher(n)||'Source unavailable'}</span><b><Icon size={12}/>{level}</b></div>
+                    {links?.has(n.source_url) && <small className="block text-cyan-300">In route assessment</small>}
+                    <time>{stamp(n.published || n.published_at,true)}</time>
+                    <h2>{n.title}</h2>
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        ) : filteredAlerts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-10 bg-[#101826] border border-white/5 rounded-2xl space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center text-[#9AA7B5]">
-              <Bell size={24} />
-            </div>
-            <div className="text-center">
-              <h3 className="text-base font-bold text-white">{alerts.length ? 'No matches' : 'No reports available'}</h3>
-              <p className="text-xs text-[#9AA7B5] mt-1">
-                {alerts.length ? 'Change your search or clear a filter.' : 'An empty feed does not confirm safe conditions. Try refreshing.'}
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div className="report-rows">
-            <AnimatePresence>
-              {filteredAlerts.map((n, idx) => {
-                const domain = n.source_url ? getDomain(n.source_url) : "";
-
-                const catStyle = getCategoryBadgeStyle(n.category);
-                const sevConf = SEV_CONFIG[n.severity?.toUpperCase()] || SEV_CONFIG.UNKNOWN;
-
-                return (
-                  <motion.div
-                    key={`notification-${n.id || idx}-${idx}`}
-                    initial={false}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -12 }}
-                    transition={{ duration: 0.2, delay: Math.min(idx * 0.03, 0.3) }}
-                    className="bg-[#101826] rounded-2xl overflow-hidden transition-all duration-300 flex flex-col group hover:shadow-2xl cursor-pointer"
-                    style={{
-                      border: `1.5px solid ${sevConf.border || 'rgba(255,255,255,0.05)'}`,
-                      borderTop: `5px solid ${sevConf.color}`,
-                      boxShadow: `0 4px 20px -2px rgba(0, 0, 0, 0.4), 0 0 12px 0 ${sevConf.bg}`
-                    }}
-                    role="button" tabIndex={0} aria-label={'Open report: '+n.title}
-                    onKeyDown={e=>{if(e.target===e.currentTarget&&['Enter',' '].includes(e.key)){e.preventDefault();handleOpenAlert(n);}}}
-                    onClick={() => handleOpenAlert(n)}
-                  >
-                    {/* Cover / Icon Header */}
-                    <div className="relative h-44 overflow-hidden bg-[#0B1220] border-b border-white/5">
-                      <ReportImage key={n.image_url} report={n}/>
-                      <div className="absolute top-3 right-3 z-10">
-                        <span
-                          className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full shadow-lg border"
-                          style={{ background: sevConf.bg, color: sevConf.color, borderColor: sevConf.border, backdropFilter: "blur(4px)" }}
-                        >
-                          <sevConf.icon size={13} aria-hidden="true"/> {n.severity || "Unknown"}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Card Content */}
-                    <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                      <div className="space-y-2.5">
-                        <div className="flex justify-between items-center gap-2 text-[10px] text-[#7C8A99] font-bold">
-                          <span
-                            className="capitalize px-2 py-0.5 rounded border text-[10px] font-black tracking-wide"
-                            style={{ backgroundColor: catStyle.bg, color: catStyle.text, borderColor: catStyle.border }}
-                          >
-                            {n.category || "General"}
-                          </span>
-                          <div className="flex items-center gap-1.5 truncate max-w-[150px]">
-                            <Globe size={13}/><span className="truncate">{domain || n.source || 'Source unavailable'}</span>
-                          </div>
-                        </div>
-
-                        <h3 className="text-sm font-bold leading-snug text-white line-clamp-2 group-hover:text-[#00C2FF] transition-colors duration-200">
-                          {n.title}
-                        </h3>
-
-                        <p className="relevance">Global report. Proximity to your route has not been checked.</p>
-                        {n.summary && (
-                          <p className="text-xs text-[#9AA7B5] line-clamp-3 leading-relaxed">
-                            {n.summary}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="space-y-3 pt-3 border-t border-white/5">
-                        <div className="report-meta">
-                          <span>{stamp(n.published || n.published_at,true)}</span>
-                          {n.country && <span>{n.country}</span>}
-                          {Number.isFinite(n.confidence) && <span>Match {n.confidence.toFixed(2)}</span>}
-                          {Number.isFinite(n.intensity) && <span>Impact {Math.round(n.intensity*100)}%</span>}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={(e) => { e.stopPropagation(); handleOpenAlert(n); }}
-                            className="flex-1 py-2 rounded-xl text-xs font-bold transition-all text-center cursor-pointer bg-white/5 text-white hover:bg-white/10 border border-white/5 hover:border-white/10"
-                          >
-                            Read Article
-                          </button>
-                          {n.source_url && (
-                            <a
-                              href={n.source_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              onClick={e => e.stopPropagation()}
-                              className="flex-1 py-2 rounded-xl text-xs font-bold transition-all text-center cursor-pointer bg-[#00C2FF] text-[#081120] hover:bg-[#26d0ff] flex items-center justify-center gap-1 shadow-md shadow-[#00C2FF]/5"
-                            >
-                              <span>Original</span>
-                              <ExternalLink size={11} />
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </AnimatePresence>
-          </div>
-        )}
-
+                {n.summary && <p>{n.summary}</p>}
+                <footer><span>{n.category || 'Global'}{n.country && ' · '+n.country}</span>
+                {Number.isFinite(n.confidence) && <span>Match {n.confidence.toFixed(2)}</span>}
+                <button onClick={()=>handleOpenAlert(n)}>Read report</button></footer>
+              </article>
+            })}
+        </div>
+        {!loading && (!filteredAlerts.length ? <div className="alert-empty"><Bell/><h2>{alerts.length?'No matching reports':'No reports available'}</h2>
+          {alerts.length?<button onClick={reset}>Clear filters</button>:<p>Missing reports do not confirm safe conditions.</p>}</div> :
+          <div className="alert-pages"><span aria-live="polite">Showing {offset+1}–{Math.min(offset+6,filteredAlerts.length)} of {filteredAlerts.length} · Page {current} of {pages}</span>
+          <button disabled={current===1} onClick={()=>setPage(current-1)}>Previous</button>
+          <button disabled={current===pages} onClick={()=>setPage(current+1)}>Next</button></div>)}
         {/* SECTION 4: Alert Details Modal */}
         <AnimatePresence>
           {openAlert && (

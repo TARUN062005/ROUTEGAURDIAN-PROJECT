@@ -36,7 +36,7 @@ const WELCOME = {
   text: "Where are you shipping from and to? Include a mode or choose one below.",
 };
 
-const SUGGESTIONS = ['Road', 'Sea', 'Air'];
+
 
 const isValidLocationLocal = (q) => {
   if (!q) return false;
@@ -529,7 +529,7 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
   useEffect(()=>{
     visible.current=isOpen;
     if(!isOpen)return;
-    const focus=setTimeout(()=>inputRef.current?.focus({preventScroll:true}),220);
+    const focus=setTimeout(()=>{if(!matchMedia("(pointer:coarse)").matches)inputRef.current?.focus({preventScroll:true})},220);
     return ()=>{visible.current=false;clearTimeout(focus);};
   },[isOpen]);
   useEffect(() => {
@@ -897,15 +897,16 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
     }
   }, []);
 
+  const slide=window.matchMedia('(max-width:767px)').matches ? {y:'100%'} : {x:'100%'};
   return (
     <AnimatePresence>
       {isOpen && (
         <>
           {/* Panel */}
           <motion.div
-            initial={{ x: "100%", opacity: 0 }}
-            animate={{ x: 0, opacity: 1 }}
-            exit={{ x: "100%", opacity: 0, transition: { duration: .18, ease: "easeIn" } }}
+            initial={{ ...slide, opacity: 0 }}
+            animate={{ x: 0, y: 0, opacity: 1 }}
+            exit={{ ...slide, opacity: 0, transition: { duration: .18, ease: "easeIn" } }}
             transition={{ type: "spring", stiffness: 350, damping: 38, mass: .85 }}
             role="dialog" aria-label="Routy" className="rg-chat absolute right-0 top-0 bottom-0 z-[4010] flex flex-col"
             style={{ width: 'min(460px, 100%)', background: '#0B1220', borderLeft: '1px solid rgba(148,163,184,0.12)' }}
@@ -983,7 +984,7 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
               <div className="flex items-center gap-1">
                 <button onClick={() => { if (messages.length < 2 || window.confirm("Clear this conversation and start over?")) handleReset(); }} title="Reset conversation"
                   className="w-10 h-10 rounded-lg flex items-center justify-center hover:bg-slate-800 hover:text-white transition-all text-slate-400">
-                  <RotateCcw size={13} />
+                  <span className="text-xs text-cyan-400 sm:hidden">Clear</span><RotateCcw className="hidden sm:block" size={15} />
                 </button>
                 <button onClick={onClose} aria-label="Close Routy"
                   className="w-10 h-10 rounded-lg flex items-center justify-center hover:bg-slate-800 hover:text-white transition-all text-slate-400">
@@ -1035,18 +1036,6 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
 
               <div ref={bottomRef} />
             </div>
-
-            {/* Quick suggestions (only show when no conversation yet) */}
-            {messages.length <= 1 && (
-              <div className="quick-prompts px-4 py-2.5 flex flex-wrap gap-2 flex-shrink-0" style={{ borderTop: '1px solid rgba(148,163,184,0.12)' }}>
-                {SUGGESTIONS.map((s, i) => (
-                  <button key={i} onClick={() => handleSend(s)}
-                    className="whitespace-nowrap px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-wide border bg-[#1E293B]/60 border-slate-800/80 hover:border-cyan-500/40 hover:text-cyan-400 transition-all text-slate-400 flex-shrink-0">
-                    {s}
-                  </button>
-                ))}
-              </div>
-            )}
 
             {/* Voice listening status bar */}
             <AnimatePresence>
