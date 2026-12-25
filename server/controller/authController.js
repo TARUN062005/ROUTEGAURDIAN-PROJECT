@@ -25,48 +25,21 @@ const oauthConfigs = {
   },
 };
 
-const usedOAuthCodes = new Map();
-const oauthStates = new Map();
-const OAUTH_CODE_TTL_MS = 5 * 60 * 1000;
-const OAUTH_CODE_PROCESSING_TTL_MS = 30 * 1000;
-const OAUTH_STATE_TTL_MS = 5 * 60 * 1000;
-
-function markOAuthCodeProcessing(code) {
-  if (usedOAuthCodes.has(code)) return false;
-  usedOAuthCodes.set(code, { status: 'processing', ts: Date.now() });
-  setTimeout(() => {
-    const v = usedOAuthCodes.get(code);
-    if (v && v.status === 'processing') usedOAuthCodes.delete(code);
-  }, OAUTH_CODE_PROCESSING_TTL_MS);
-  return true;
+const OAUTH_STATE_TTL_MS = 300000;
+const expiry = () => ({ $date: new Date(Date.now()+OAUTH_STATE_TTL_MS).toISOString() });
+async function reserve(key,origin=null) {
+  const result = await prisma.$runCommandRaw({
+    insert:'OAuthNonce', documents:[{_id:digest(key), origin, expiresAt:expiry()}],
+  });
+  return result.n === 1 && !result.writeErrors && !result.writeConcernError;
 }
 
-function finalizeOAuthCodeUsed(code) {
-  usedOAuthCodes.set(code, { status: 'used', ts: Date.now() });
-  setTimeout(() => usedOAuthCodes.delete(code), OAUTH_CODE_TTL_MS);
-}
-
-function clearOAuthCode(code) {
-  if (usedOAuthCodes.has(code)) usedOAuthCodes.delete(code);
-}
-
-// Initiating client origin per OAuth state (validated against the CLIENT_URL
-// allowlist at capture time). Lets the callback redirect users back to the
-// exact hostname (localhost vs 127.0.0.1) that started the login, so session
-// cookies land on the origin the user is actually browsing. State validation
-// itself is unchanged.
-const oauthStateOrigins = new Map();
-
-function storeOAuthState(state) {
-  oauthStates.set(state, Date.now());
-  setTimeout(() => { oauthStates.delete(state); oauthStateOrigins.delete(state); }, OAUTH_STATE_TTL_MS);
-}
-
-function consumeOAuthState(state) {
-  if (!oauthStates.has(state)) return false;
-  oauthStates.delete(state);
-  oauthStateOrigins.delete(state);
-  return true;
+async function consumeOAuthState(state) {
+  const result = await prisma.$runCommandRaw({
+    findAndModify:'OAuthNonce', query:{ _id:digest('state:'+state),
+      expiresAt:{$gt:{$date:new Date().toISOString()}} }, remove:true,
+  });
+  return result.value;
 }
 
 function getClientUrls() {
@@ -91,7 +64,7 @@ function rememberInitiatingOrigin(req, state) {
     const ref = req.headers.referer || req.headers.referrer;
     if (!ref) return;
     const origin = new URL(ref).origin;
-    if (getClientUrls().includes(origin)) oauthStateOrigins.set(state, origin);
+    if (getClientUrls().includes(origin)) return origin;
   } catch {
     // Malformed referer — fall back to the primary client URL.
   }
@@ -99,8 +72,7 @@ function rememberInitiatingOrigin(req, state) {
 
 // Resolve the post-login redirect target for a callback: the allowlisted
 // initiating origin when known, otherwise the primary configured client URL.
-function getClientUrlForState(state) {
-  const origin = state ? oauthStateOrigins.get(state) : null;
+function getClientUrlForState(origin) {
   if (origin && getClientUrls().includes(origin)) return origin;
   return getPrimaryClientUrl();
 }
@@ -162,8 +134,9 @@ class AuthController {
       state,
     };
 
-    storeOAuthState(state);
-    rememberInitiatingOrigin(req, state);
+    try {
+      if (!await reserve('state:'+state,rememberInitiatingOrigin(req,state))) throw Error();
+    } catch { return res.status(503).json({error:'Sign-in temporarily unavailable'}); }
     res.cookie('oauth_state', state, {
       httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: OAUTH_STATE_TTL_MS
     });
@@ -173,8 +146,9 @@ class AuthController {
   async githubAuth(req, res) {
     const rootUrl = 'https://github.com/login/oauth/authorize';
     const state = require('node:crypto').randomBytes(32).toString('hex');
-    storeOAuthState(state);
-    rememberInitiatingOrigin(req, state);
+    try {
+      if (!await reserve('state:'+state,rememberInitiatingOrigin(req,state))) throw Error();
+    } catch { return res.status(503).json({error:'Sign-in temporarily unavailable'}); }
     res.cookie('oauth_state', state, {
       httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: OAUTH_STATE_TTL_MS
     });
@@ -192,15 +166,17 @@ class AuthController {
   async googleCallback(req, res) {
     try {
       const { code, state } = req.query;
-      const clientUrl = getClientUrlForState(state);
+      const nonce = typeof state === 'string' && state === req.cookies?.oauth_state &&
+        typeof code === 'string' && code && await consumeOAuthState(state);
+      const clientUrl = getClientUrlForState(nonce?.origin);
 
       if (!code) {
         return res.redirect(`${clientUrl}/auth?error=${encodeURIComponent('Missing Google OAuth code')}`);
       }
-      if (!state || state !== req.cookies?.oauth_state || !consumeOAuthState(state)) {
+      if (!nonce) {
         return res.redirect(`${clientUrl}/auth?error=${encodeURIComponent('Invalid OAuth state')}`);
       }
-      if (!markOAuthCodeProcessing(code)) {
+      if (!await reserve('code:'+code)) {
         return res.redirect(`${clientUrl}/auth?error=${encodeURIComponent('OAuth code already used')}`);
       }
 
@@ -239,7 +215,6 @@ class AuthController {
 
         return res.redirect(`${clientUrl}/dashboard`);
       } catch (err) {
-        clearOAuthCode(code);
         throw err;
       }
     } catch (error) {
@@ -251,15 +226,17 @@ class AuthController {
   async githubCallback(req, res) {
     try {
       const { code, state } = req.query;
-      const clientUrl = getClientUrlForState(state);
+      const nonce = typeof state === 'string' && state === req.cookies?.oauth_state &&
+        typeof code === 'string' && code && await consumeOAuthState(state);
+      const clientUrl = getClientUrlForState(nonce?.origin);
 
       if (!code) {
         return res.redirect(`${clientUrl}/auth?error=${encodeURIComponent('Missing GitHub OAuth code')}`);
       }
-      if (!state || state !== req.cookies?.oauth_state || !consumeOAuthState(state)) {
+      if (!nonce) {
         return res.redirect(`${clientUrl}/auth?error=${encodeURIComponent('Invalid OAuth state')}`);
       }
-      if (!markOAuthCodeProcessing(code)) {
+      if (!await reserve('code:'+code)) {
         return res.redirect(`${clientUrl}/auth?error=${encodeURIComponent('OAuth code already used')}`);
       }
 
@@ -298,7 +275,6 @@ class AuthController {
 
         return res.redirect(`${clientUrl}/dashboard`);
       } catch (err) {
-        clearOAuthCode(code);
         throw err;
       }
     } catch (error) {

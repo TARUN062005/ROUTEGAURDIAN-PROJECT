@@ -33,7 +33,7 @@ router.get('/article-content', aiRouteController.getArticleContent);
 router.get('/weather', aiRouteController.getWeather);
 router.post('/weather-corridor', aiRouteController.getWeatherCorridor);
 router.get('/search', (req, res, next) => {
-  res.set('Cache-Control', 'public, max-age=300');
+  res.set('Cache-Control', 'private, max-age=300');
   next();
 }, aiRouteController.searchLocation);
 router.get('/resolve-port', aiRouteController.resolvePort);

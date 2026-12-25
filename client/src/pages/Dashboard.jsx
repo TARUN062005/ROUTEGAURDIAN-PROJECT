@@ -390,7 +390,6 @@ const Dashboard = () => {
       sessionStorage.removeItem('pendingRoute');
       try {
         const pending = JSON.parse(pendingStr);
-        console.log('[REPLAY] Loaded pending replay shipment:', pending);
 
         // Restore coordinates and mode
         const coords = pending.routeGeometry?.coordinates || [];
@@ -467,7 +466,6 @@ const Dashboard = () => {
           try {
             const res = await axios.post('/api/ai/shipment', item.payload);
             if (res.data && res.data.success) {
-              console.log('[FRONTEND RECEIVED RESPONSE]', JSON.stringify(res.data, null, 2));
               success = true;
               didSyncAny = true;
               updatedQueue = updatedQueue.filter(q => q.tempId !== item.tempId);
@@ -614,7 +612,6 @@ const Dashboard = () => {
           const destMatches = Math.abs(selectedDest.lat - destCoords[1]) < 0.001 && 
                               Math.abs((selectedDest.lon || selectedDest.lng) - destCoords[0]) < 0.001;
           if (!sourceMatches || !destMatches) {
-            console.log('[REPLAY] Coordinates changed away from replay, clearing replayingShipment');
             setReplayingShipment(null);
             setOriginalAnalysis(null);
           }
@@ -711,7 +708,6 @@ const Dashboard = () => {
       }
       const res = await axios.get(`/api/ai/shipment/${r.id}`);
       if (res.data?.success) {
-        console.log('[FRONTEND RECEIVED RESPONSE]', JSON.stringify(res.data, null, 2));
         const fullShipment = res.data.shipment;
         const coords = fullShipment.routeGeometry?.coordinates || [];
         if (coords.length >= 2) {

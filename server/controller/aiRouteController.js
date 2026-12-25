@@ -283,7 +283,7 @@ const queryGeoNames = async (q, limit) => {
     return [];
   }
   try {
-    const response = await axios.get('http://api.geonames.org/searchJSON', {
+    const response = await axios.get('https://secure.geonames.org/searchJSON', {
       params: { q, maxRows: limit, username },
       timeout: 5000
     });

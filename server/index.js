@@ -257,9 +257,11 @@ app.use('/api', generalLimiter);
 /**
  * ------------------ BODY PARSERS ------------------
  */
+app.use(['/api/ai/risk/analyze','/api/ai/shipment','/api/ai/weather-corridor','/api/ai/route/optimize','/api/user/profile'],
+  express.json({limit:'10mb'}));
 app.use(
   express.json({
-    limit: '10mb',
+    limit: '256kb',
     verify: (req, res, buf) => {
       req.rawBody = buf.toString();
     },
@@ -269,7 +271,7 @@ app.use(
 app.use(
   express.urlencoded({
     extended: true,
-    limit: '10mb',
+    limit: '256kb',
     parameterLimit: 10000,
   })
 );
@@ -630,7 +632,7 @@ const startServer = async () => {
       await initializeServices();
       if (process.env.SEED_ADMIN_ON_START === 'true') await seedAdmin();
     }
-    const port = process.env.PORT || 8000;
+    const port = process.env.PORT || 5000;
     const host = process.env.HOST || '0.0.0.0';
 
     server = app.listen(port, host, () => {

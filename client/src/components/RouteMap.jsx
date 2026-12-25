@@ -710,7 +710,6 @@ export const RouteMap = ({
               });
 
               if (intelRes.data && intelRes.data.success) {
-                console.log('[FRONTEND RECEIVED RESPONSE]', JSON.stringify(intelRes.data, null, 2));
                 
                 let finalIntel = null;
                 if (intelRes.data.status === 'processing') {
@@ -810,7 +809,6 @@ export const RouteMap = ({
 
   useEffect(() => {
     if (replayingShipment) {
-      console.log('[RouteMap] Restoring replayed shipment state...', replayingShipment);
       const coords = replayingShipment.routeGeometry?.coordinates || [];
       const riskScore = replayingShipment.riskScore !== undefined ? replayingShipment.riskScore : replayingShipment.risk_score;
       const safetyScore = replayingShipment.safetyScore !== undefined ? replayingShipment.safetyScore : replayingShipment.safety_score;
