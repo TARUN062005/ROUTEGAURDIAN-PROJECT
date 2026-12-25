@@ -9,7 +9,7 @@ function network(distance) {
     if(!nodes.has(id)) nodes.set(id,{point:p,edges:[]});
     return nodes.get(id);
   }
-  const {marnet}=require('searoute-ts/dist/lib/utils.js');
+  const marnet=require('./seaAdapter').network();
   for(const {geometry} of marnet.features){
     const points=geometry.coordinates;
     for(let i=1;i<points.length;i++){

@@ -1,7 +1,4 @@
-const searouteLib = require('searoute-ts');
-const seaRoute = searouteLib.seaRoute || searouteLib.default?.seaRoute || searouteLib;
-const seaRouteAlternatives = searouteLib.seaRouteAlternatives || searouteLib.default?.seaRouteAlternatives;
-
+const {seaRoute,seaRouteAlternatives}=require('./seaAdapter').routes();
 const D2R = Math.PI / 180;
 
 function haversineKm(p1, p2) {

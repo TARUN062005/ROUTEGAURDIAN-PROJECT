@@ -51,3 +51,13 @@ test('geometry reduction and distance-weighted traffic',()=>{
  assert.deepEqual([points[0],points.at(-1)],[path[0],path.at(-1)]);
  assert.equal(at([[0,0],[0.01,0],[10,0]],.5)[0],5);
 });
+
+test('maritime network adapter exposes connected geometry',()=>{
+ const {network}=require('../services/seaAdapter');
+ assert.ok(network().features[0].geometry.coordinates.length>=2);
+});
+test('quota refusal is shared across clients',async()=>{
+ const {reserve}=require('../services/quota');
+ const store={ $runCommandRaw: async()=>({n:0,writeErrors:[{code:11000}]}) };
+ assert.equal(await reserve('test',1,[4],store),false);
+});

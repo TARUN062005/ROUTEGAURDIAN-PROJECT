@@ -67,6 +67,10 @@ async function select(user,prompt,count){
       if(metrics[provider].credentialRejected || metrics[provider].until>now || budget.used>=4 || providerCalls.length>=12 || budgets.size>=10000){
         record(provider,'limited');return null;
       }
+      const quota=require('../quota');
+      if(!await quota.reserve(provider+':'+user,1,[4]) || !await quota.reserve(provider,1,[12])){
+        record(provider,'limited');return null;
+      }
       providerCalls.push(now);
       record(provider,'calls');
       budget.used++; budgets.set(user,budget);
@@ -89,6 +93,7 @@ async function select(user,prompt,count){
         const retry=err.response?.headers?.['retry-after'];
         const wait=Number(retry)||Math.ceil((Date.parse(retry)-Date.now())/1000)||0;
         metrics[provider].until=Date.now()+1000*Math.max(wait,err.response?.status===429?60:10);
+        await quota.cooldown(provider,metrics[provider].until);
         throw err;
       }
     });

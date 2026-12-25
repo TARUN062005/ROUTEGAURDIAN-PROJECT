@@ -23,10 +23,13 @@ async function lookup(provider, key, ttl, fn, units = 1) {
   const prior = cache.get(id);
   if (prior?.expires > Date.now()) { record(provider,'hits');return { ...prior.value, cached: true }; }
   if (pending.has(id)) {record(provider,'joined'); return pending.get(id);}
+  const group=provider.startsWith('Open-Meteo')?'weather':provider;
+  const quota=require('../quota');
   const load = async () => {
     let status = 'UNAVAILABLE';
     for (let attempt = 0; attempt < 2; attempt++) {
-      if (cooldown.get(provider) > Date.now() || !admit(provider, units)) { record(provider,'limited');status = 'RATE_LIMITED'; break; }
+      if (cooldown.get(provider) > Date.now() || !admit(provider, units) ||
+        !await quota.reserve(group,units,group==='weather'?[300,2400,4800]:[12,150,800])) { record(provider,'limited');status = 'RATE_LIMITED'; break; }
       try {
         const started=Date.now();
         record(provider,'calls');
@@ -45,6 +48,7 @@ async function lookup(provider, key, ttl, fn, units = 1) {
           const retry = err.response?.headers?.['retry-after'];
           const until = Number.isFinite(Number(retry)) ? Date.now()+Number(retry)*1000 : Date.parse(retry);
           cooldown.set(provider, Math.max(Date.now()+60000, until || 0));
+          await quota.cooldown(group,cooldown.get(provider));
         }
         if (attempt || ![502, 503, 504, 'ECONNRESET'].includes(code)) break;
         await new Promise(resolve => setTimeout(resolve, 400 * 2 ** attempt));
