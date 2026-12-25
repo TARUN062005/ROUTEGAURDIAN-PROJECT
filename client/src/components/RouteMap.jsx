@@ -110,17 +110,6 @@ const hDistKm = (p1, p2) => {
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 };
 
-const getRiskLevel = (score) => {
-  if (score == null) return 'UNKNOWN';
-  const num = parseFloat(score);
-  if (isNaN(num)) return 'UNKNOWN';
-  const val = num > 0 && num <= 1.0 ? Math.round(num * 100) : Math.round(num);
-  if (val <= 20) return 'LOW';
-  if (val <= 40) return 'MODERATE';
-  if (val <= 60) return 'HIGH';
-  return 'CRITICAL';
-};
-
 const getThreatSymbol = (label) => {
   const l = (label || '').toLowerCase().trim();
   if (l.includes('conflict') || l.includes('war') || l.includes('military') || l.includes('combat') || l.includes('shoot') || l.includes('strike') || l.includes('protest') || l.includes('terrorism') || l.includes('dispute')) return '⚔️';
@@ -191,7 +180,7 @@ const ClusteredIncidentMarkers = ({ events }) => {
       {clusters.map((cluster, ci) => {
         if (cluster.events.length === 1) {
           const event = cluster.events[0];
-          const severity = getRiskLevel(event.intensity != null ? event.intensity * 100 : null);
+          const severity = event.severity || 'UNKNOWN';
           const severityColor = severity === 'CRITICAL' ? '#EF4444' : severity === 'HIGH' ? '#ea580c' : severity === 'MODERATE' ? '#F59E0B' : '#10B981';
           const emoji = getThreatSymbol(event.label || event.category);
           
@@ -655,7 +644,6 @@ export const RouteMap = ({
           setPortDestCoord([firstRoute.destPort.lat,   firstRoute.destPort.lon]);
           setPortOriginName(`${firstRoute.originPort.name} Port`);
           setPortDestName(`${firstRoute.destPort.name} Port`);
-          console.log(`[MAP] Port markers: ${firstRoute.originPort.name} → ${firstRoute.destPort.name}`);
         } else {
           setPortOriginCoord(null); setPortDestCoord(null);
           setPortOriginName(null);  setPortDestName(null);
@@ -666,7 +654,6 @@ export const RouteMap = ({
           setAirportDestCoord([firstRoute.destAirport.lat,   firstRoute.destAirport.lon]);
           setAirportOriginName(`${firstRoute.originAirport.name}`);
           setAirportDestName(`${firstRoute.destAirport.name}`);
-          console.log(`[MAP] Airport markers: ${firstRoute.originAirport.name} → ${firstRoute.destAirport.name}`);
         } else {
           setAirportOriginCoord(null); setAirportDestCoord(null);
           setAirportOriginName(null);  setAirportDestName(null);
@@ -719,16 +706,13 @@ export const RouteMap = ({
 
       const severity = replayingShipment.assessment?.severity || replayingShipment.severity || 'UNKNOWN';
 
-      const mappedAiReport = aiReport ? { ...aiReport } : {
-        executiveSummary: replayingShipment.riskSummary || 'Risk intelligence restored from saved shipment.',
-        routeOverview: `Transit from ${replayingShipment.origin} to ${replayingShipment.destination}.`,
-        geopoliticalAssessment: 'Geopolitical assessment restored.',
-        weatherAssessment: 'Weather corridor assessment restored.',
-        operationalImpact: 'Operational impact restored.',
-        topThreats: ['Telemetry record playback active.'],
-        recommendedActions: 'Proceed according to plan.',
-        alternativeModeAnalysis: 'Alternative mode evaluation restored.',
-        operatorDecision: 'PROCEED'
+      let report=aiReport;
+      if(typeof report==='string'){
+        try{report=JSON.parse(report);}catch{report=null;}
+      }
+      const mappedAiReport = report && typeof report==='object' ? {...report} : {
+        executiveSummary:'No saved assessment report. Review current evidence.',
+        topThreats:[],operatorDecision:'UNKNOWN'
       };
 
       // Ensure duplicate keys for camelCase and snake_case compatibility in aiReport
@@ -759,9 +743,10 @@ export const RouteMap = ({
       mappedAiReport.operatorDecision = mappedAiReport.operatorDecision || mappedAiReport.operator_decision;
       mappedAiReport.operator_decision = mappedAiReport.operatorDecision;
 
-      const analyzedAt = replayingShipment.analyzedAt || replayingShipment.analyzed_at || null;
+      const analyzedAt = replayingShipment.assessment?.assessedAt || replayingShipment.analyzedAt || replayingShipment.analyzed_at || null;
 
       const restoredIntel = {
+        assessment: replayingShipment.assessment,
         riskScore,
         risk_score: riskScore,
         safetyScore,
@@ -779,9 +764,8 @@ export const RouteMap = ({
         riskZones: alerts.filter(a => a.location && Array.isArray(a.location)).map((event, idx) => {
           const lat = event.location[0];
           const lon = event.location[1];
-          const radiusKm = Math.round(100 + (event.intensity || 0.5) * 200);
-          const intensity = event.intensity || 0.5;
-          const sev = intensity >= 0.6 ? 'CRITICAL' : intensity >= 0.4 ? 'HIGH' : intensity >= 0.2 ? 'MODERATE' : 'LOW';
+          const radiusKm = Math.round(100 + (event.intensity ?? 0.5) * 200);
+          const sev = event.severity || 'UNKNOWN';
           return {
             id: event.id || `dyn-zone-${idx}-${Date.now()}`,
             lat,
@@ -1244,7 +1228,7 @@ export const RouteMap = ({
                   ? 'bg-slate-800 border-slate-600 text-slate-300'
                   : riskSeverity === 'CRITICAL'
                   ? 'bg-red-600 border-red-500 hover:bg-red-700 text-white'
-                  : riskSeverity === 'CAUTION'
+                  : ['HIGH','MODERATE','CAUTION'].includes(riskSeverity)
                   ? 'bg-amber-500 border-amber-400 hover:bg-amber-600 text-white'
                   : 'bg-emerald-600 border-emerald-500 hover:bg-emerald-700 text-white'
               }`}

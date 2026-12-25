@@ -1,6 +1,7 @@
 // @ts-check
 exports.network=()=>require('searoute-ts/dist/lib/utils.js').marnet;
 exports.routes=()=>{
+  /** @type {{seaRoute?:Function,seaRouteAlternatives?:Function,default?:{seaRoute?:Function,seaRouteAlternatives?:Function}}} */
   const lib=require('searoute-ts');
   return {seaRoute:lib.seaRoute||lib.default?.seaRoute||lib,
     seaRouteAlternatives:lib.seaRouteAlternatives||lib.default?.seaRouteAlternatives};

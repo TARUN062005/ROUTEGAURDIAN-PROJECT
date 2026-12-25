@@ -69,7 +69,7 @@ async function answer(message, userId, prisma, ids, jobs) {
     const warnings = w?.rows.filter(r=>r.warnings.length).map(r=>r.eta+' '+r.warnings.join(', '));
     const value = job.result.assessment?.exposure;
     const n = reports.length+1;
-    scores.push({n,value});
+    scores.push({n,value,distance:job.distance,duration:job.duration,intelligence:job.result});
     const geo = job.result.provenance;
     const red = /red sea/i.test(message);
     const relevant = red ? geo?.events?.filter(e=>/red sea|bab el.mandeb|suez/i.test(e.headline)) : geo?.events;
@@ -81,15 +81,18 @@ async function answer(message, userId, prisma, ids, jobs) {
       '\n'+(warnings?.join('\n') || 'No confirmed weather warnings in available samples.')+
       '\nCombined exposure: '+(job.result.assessment?.exposure ?? 'unknown')+
       '\nCorridor matches: '+(m?.regions.map(p=>p.name).join(', ') || 'none confirmed')+
-      '\nIMF PortWatch activity declines: '+(job.result.assessment?.activityAlerts.join(', ') || 'none confirmed')+
+      '\nIMF PortWatch activity declines: '+(job.result.assessment?.activityAlerts?.join(', ') || 'none confirmed')+
       '. No verified delay duration.\nGeo Engine · '+(job.result.analyzedAt || 'time unknown')+
       (geo?.cached?' (cached)':'')+(red?' · Red Sea route headlines only':'')+'\n'+evidence(relevant));
   }
   if (/lowest|safer|compare/i.test(message)) {
-    const min = Math.min(...scores.map(s=>s.value));
-    reports.unshift(scores.length>1 && scores.every(s=>Number.isFinite(s.value)) ?
-      'Lowest modeled exposure among supplied routes: '+scores.filter(s=>s.value===min).map(s=>s.n).join(', '):
-      'Insufficient comparable evidence. Only accessible analyzed routes are shown.');
+    if(scores.length>1 && scores.every(s=>Number.isFinite(s.intelligence.riskScore) && Number.isFinite(s.duration))){
+      const best=require('../policy').rank(scores);
+      reports.unshift('Route '+(best.recommendedIndex+1)+' ranks first by '+best.criterion+'. '+best.tradeoff);
+    } else if(scores.length>1 && scores.every(s=>Number.isFinite(s.value))){
+      const min=Math.min(...scores.map(s=>s.value));
+      reports.unshift('Lowest modeled exposure among supplied routes: '+scores.filter(s=>s.value===min).map(s=>s.n).join(', '));
+    } else reports.unshift('Insufficient comparable evidence. Only accessible analyzed routes are shown.');
   }
   return reports.join('\n\n') || 'No accessible route forecast. Analyze a route first.';
 }

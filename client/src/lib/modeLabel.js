@@ -7,4 +7,3 @@ export const mapModeName = (m) => {
   if (l === 'road' || l === 'truck') return 'Road';
   return m;
 };
-

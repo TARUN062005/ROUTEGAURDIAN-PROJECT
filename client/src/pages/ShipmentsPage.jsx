@@ -214,7 +214,8 @@ const ShipmentsPage = () => {
       console.log(`[SHIPMENT LOAD TIME] Loaded shipment ${r.id} in ${duration}ms`);
       if (res.data?.success) {
         const fullShipment = res.data.shipment;
-        sessionStorage.setItem('pendingRoute', JSON.stringify({
+        sessionStorage.setItem('pendingRoute:'+fullShipment.userId, JSON.stringify({
+          assessment: fullShipment.assessment,
           origin: fullShipment.origin,
           destination: fullShipment.destination,
           mode: normalizeTransportMode(fullShipment.mode) || 'unknown',
@@ -264,10 +265,10 @@ const ShipmentsPage = () => {
         return b.distance - a.distance;
       }
       if (sortBy === 'risk') {
-        return (b.riskScore ?? 0) - (a.riskScore ?? 0);
+        return a.riskScore == null || b.riskScore == null ? Number(a.riskScore == null)-Number(b.riskScore == null) : b.riskScore-a.riskScore;
       }
       if (sortBy === 'safety') {
-        return (b.safetyScore ?? 0) - (a.safetyScore ?? 0);
+        return a.safetyScore == null || b.safetyScore == null ? Number(a.safetyScore == null)-Number(b.safetyScore == null) : b.safetyScore-a.safetyScore;
       }
       return 0;
     });

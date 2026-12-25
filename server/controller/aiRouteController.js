@@ -1464,7 +1464,7 @@ exports.createShipment = async (req,res) => {
       waypoint_reports: shipment.waypointReports
     };
 
-    res.json({success:true,duplicate,shipment:returnedShipment});
+    res.json({success:true,duplicate,isDuplicate:duplicate,shipment:returnedShipment});
   } catch(error){
     res.status(error.name==='ZodError'?400:error.status===409?409:500).json({success:false,error:'Could not save this shipment'});
   }

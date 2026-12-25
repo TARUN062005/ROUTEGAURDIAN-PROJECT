@@ -74,6 +74,8 @@ class RiskJobService {
       .catch(()=>clearInterval(heartbeat)),25000);
     try {
       const result=await this.runMultiLevelPipeline(job);
+      result.events=(result.events||[]).map(event=>({...event,
+        severity:require('./policy').severity(Number.isFinite(event.intensity)?Math.round(event.intensity*100):null)}));
       result.assessment=require('./policy').snapshot(job,result);
       result.severity=result.assessment.severity;
       job.progress.riskScore=result.riskEngineStatus==='COMPLETED'?'completed':'failed';
@@ -197,13 +199,13 @@ class RiskJobService {
           .filter(a => a.location || a.coordinates)
           .map((alert, idx) => {
             const coords = alert.location || alert.coordinates;
-            const intensity = alert.intensity || 0.5;
-            const severity = intensity >= 0.6 ? 'CRITICAL' : intensity >= 0.4 ? 'HIGH' : intensity >= 0.2 ? 'MODERATE' : 'LOW';
+            const intensity = alert.intensity;
+            const severity = require('./policy').severity(Number.isFinite(intensity)?Math.round(intensity*100):null);
             return {
               id: alert.id || `alert-zone-${idx}-${Date.now()}`,
               lat: coords[0],
               lon: coords[1],
-              radiusKm: Math.round(100 + intensity * 200),
+              radiusKm: Math.round(100 + (intensity ?? 0.5) * 200),
               name: alert.zone || alert.headline?.split(':')[0] || 'Active Risk Zone',
               type: alert.label || alert.category || 'conflict',
               baselineSeverity: severity,
@@ -330,9 +332,9 @@ class RiskJobService {
       const riskZones = allEvents.filter(e => e.location && Array.isArray(e.location)).map((event, idx) => {
         const lat = event.location[0];
         const lon = event.location[1];
-        const radiusKm = Math.round(100 + (event.intensity || 0.5) * 200);
-        const intensity = event.intensity || 0.5;
-        const severity = intensity >= 0.6 ? 'CRITICAL' : intensity >= 0.4 ? 'HIGH' : intensity >= 0.2 ? 'MODERATE' : 'LOW';
+        const radiusKm = Math.round(100 + (event.intensity ?? 0.5) * 200);
+        const intensity = event.intensity;
+        const severity = require('./policy').severity(Number.isFinite(intensity)?Math.round(intensity*100):null);
         return {
           id: event.id || `dyn-zone-${idx}-${Date.now()}`,
           lat, lon, radiusKm,

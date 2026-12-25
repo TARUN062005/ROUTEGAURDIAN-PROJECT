@@ -79,3 +79,23 @@ test('health and logout failures cannot signal success',()=>{
 test('polling has one deadline and propagates cancellation',()=>{
  assert.match(source('../client/src/lib/pollRisk.js'),/deadline/);
 });
+
+test('replay preserves assessment and does not invent clearance',()=>{
+ const map=source('../client/src/components/RouteMap.jsx');
+ assert.ok(map.includes('assessment: replayingShipment.assessment')&&!map.includes('Proceed according to plan'));
+ assert.ok(source('../client/src/pages/ShipmentsPage.jsx').includes('assessment: fullShipment.assessment'));
+});
+test('worker coverage reaches browser',()=>assert.ok(source('services/GeoRiskService.js').includes('staleSources')));
+test('the integer index 1 stays 1 on the dashboard',()=>{
+ assert.ok(!source('../client/src/pages/Dashboard.jsx').includes('Math.round(num * 100)'));
+});
+
+test('Routy uses the dashboard comparison policy even if exposure conflicts with traffic',async()=>{
+ const intelligence=(riskScore,closed)=>({riskScore,assessment:{exposure:riskScore/100},outlook:{traffic:{samples:[{closed}]}}});
+ const routes=[intelligence(1,true),intelligence(40,false)].map(intelligence=>({duration:30,distance:500,intelligence}));
+ const chosen=require('../services/policy').rank(routes);
+ const answer=await require('../services/intelligence/assessment').answer('compare routes','owner',{},['a'.repeat(36),'b'.repeat(36)],{
+   getJob:async id=>({ownerId:'owner',distance:500,duration:30,result:routes[id.startsWith('a')?0:1].intelligence})
+ });
+ assert.match(answer,new RegExp('Route '+(chosen.recommendedIndex+1)+' ranks first'));
+});

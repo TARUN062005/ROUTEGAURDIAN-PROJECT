@@ -1,0 +1,4 @@
+{
+  "compilerOptions": {"allowJs":true,"noEmit":true,"target":"ES2022","module":"commonjs","skipLibCheck":true,"types":["node"]},
+  "include":["services/policy.js","services/shipments.js","services/quota.js","services/geometry.js","services/seaAdapter.js","controller/preview.js"]
+}

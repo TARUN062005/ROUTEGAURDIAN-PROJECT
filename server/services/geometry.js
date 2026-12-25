@@ -1,7 +1,7 @@
 // @ts-check
 const {km}=require('./intelligence/forecast');
 const wrap=x=>(x+540)%360-180;
-/** @param {number[][]} path @param {number} fraction */
+/** @param {[number,number][]} path @param {number} fraction */
 exports.at=(path,fraction)=>{
  const lengths=path.slice(1).map((p,i)=>km(path[i],p));
  let left=lengths.reduce((a,b)=>a+b,0)*fraction;
@@ -15,7 +15,7 @@ exports.at=(path,fraction)=>{
  }
  return path[path.length-1];
 };
-/** Radial distance thinning in metres. @param {number[][]} path */
+/** Radial distance thinning in metres. @param {[number,number][]} path */
 exports.simplify=path=>{
  let points=path, toleranceM=0;
  while(points.length>5000){

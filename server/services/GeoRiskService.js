@@ -618,7 +618,7 @@ class GeoRiskService {
       this.refreshLiveIncidentsInBackground().catch(()=>null),
       require('./routy/gateway').shared('worker',[this.baseUrl],30000,async()=>{
         const {data}=await axios.get(this.baseUrl+'/worker-status',{timeout:2000});
-        return {status:data?.status || 'unknown',completed:data?.completed || null,lastWrite:data?.lastWrite || null};
+        return {status:data?.status || 'unknown',completed:data?.completed || null,staleSources:data?.staleSources||[],sources:data?.sources||{},lastSuccess:data?.lastSuccess||{},lastWrite:data?.lastWrite || null};
       }).catch(()=>({status:'unknown'}))
     ]);
     const cached=globalAlertsCache.get('global-alerts');

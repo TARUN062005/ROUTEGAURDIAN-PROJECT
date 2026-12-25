@@ -62,9 +62,6 @@ const formatScore = (val) => {
   if (val == null) return null;
   const num = parseFloat(val);
   if (Number.isNaN(num)) return null;
-  if (num > 0 && num <= 1.0) {
-    return Math.round(num * 100);
-  }
   return Math.round(num);
 };
 
@@ -263,31 +260,7 @@ const Dashboard = () => {
   const intel          = activeRoute?.intelligence;
   const currentReport  = intel?.aiReport || parsedOriginalReport;
 
-  useEffect(() => {
-    console.log('[DIAGNOSTIC - DASHBOARD INTEL STATE]', intel);
-  }, [intel]);
 
-  useEffect(() => {
-    console.log('[DIAGNOSTIC - DASHBOARD REPORT STATE]', currentReport);
-  }, [currentReport]);
-
-  useEffect(() => {
-    console.log('[DASHBOARD STATE]', {
-      riskScore: intel?.riskScore,
-      safetyScore: intel?.safetyScore,
-      alertsCount: intel?.alertsCount,
-      recommendedMode: intel?.recommendedMode,
-      hasActiveRoute: !!activeRoute,
-      isNavigating,
-      replayingShipment: replayingShipment ? {
-        id: replayingShipment.id,
-        origin: replayingShipment.origin,
-        destination: replayingShipment.destination,
-        riskScore: replayingShipment.riskScore || replayingShipment.risk_score,
-        safetyScore: replayingShipment.safetyScore || replayingShipment.safety_score
-      } : null
-    });
-  }, [intel, activeRoute, isNavigating, replayingShipment]);
 
   const [showFullWeather, setShowFullWeather] = useState(false);
 
@@ -370,9 +343,9 @@ const Dashboard = () => {
     fetchSavedShipments();
 
     // Check for replayed shipment from sessionStorage
-    const pendingStr = sessionStorage.getItem('pendingRoute');
+    const pendingStr = sessionStorage.getItem('pendingRoute:'+user?.id);
     if (pendingStr) {
-      sessionStorage.removeItem('pendingRoute');
+      sessionStorage.removeItem('pendingRoute:'+user?.id);
       try {
         const pending = JSON.parse(pendingStr);
 
@@ -848,7 +821,7 @@ const Dashboard = () => {
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-semibold text-white">
                               {routeLabel(idx,!!replayingShipment)}
-          
+
                             </p>
                             {freightMode==='air' && !replayingShipment && <span className="text-xs text-slate-300">Estimated air corridor - 900 km/h assumed</span>}
                             {freightMode==='ship' && !replayingShipment && <span className="text-xs text-slate-300">Sea estimate - 14 knots assumed</span>}
@@ -1258,13 +1231,13 @@ const Dashboard = () => {
                     <div className="space-y-4">
                       {/* Operator Decision */}
                       {(() => {
-                        const decision = currentReport.operatorDecision || currentReport.operator_decision || currentReport.recommendedAction || 'PROCEED';
+                        const decision = currentReport.operatorDecision || currentReport.operator_decision || currentReport.recommendedAction || 'Review evidence';
                         const isReroute = decision === 'REROUTE' || decision === 'Reroute';
                         const isDelay = decision === 'DELAY' || decision === 'Delay';
-                        const decText = isReroute ? 'Reroute Required' : isDelay ? 'Delay Advised' : 'Proceed';
-                        const color = isReroute ? '#EF4444' : isDelay ? '#F59E0B' : '#22C55E';
-                        const bg = isReroute ? 'rgba(239,68,68,0.12)' : isDelay ? 'rgba(245,158,11,0.12)' : 'rgba(34,197,94,0.12)';
-                        const border = isReroute ? 'rgba(239,68,68,0.25)' : isDelay ? 'rgba(245,158,11,0.25)' : 'rgba(34,197,94,0.25)';
+                        const decText = isReroute ? 'Reroute Required' : isDelay ? 'Delay Advised' : 'Review evidence';
+                        const color = isReroute ? '#EF4444' : isDelay ? '#F59E0B' : '#CBD5E1';
+                        const bg = isReroute ? 'rgba(239,68,68,0.12)' : isDelay ? 'rgba(245,158,11,0.12)' : 'rgba(148,163,184,0.12)';
+                        const border = isReroute ? 'rgba(239,68,68,0.25)' : isDelay ? 'rgba(245,158,11,0.25)' : 'rgba(148,163,184,0.25)';
                         return (
                           <div className="p-4 rounded-2xl border flex items-center justify-between shadow-md" style={{ background: bg, borderColor: border }}>
                             <div className="flex items-center gap-2.5">

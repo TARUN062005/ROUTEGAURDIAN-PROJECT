@@ -30,7 +30,9 @@ function parse(message, state={}, now=new Date()) {
     text=text.replace(weight[0],'').replace(/\b(?:ship|carrying|cargo)\s*(?=from\b|$)/i,'').trim();
   }
   // Protect street suffixes when parsing both endpoints in one message.
-  text=text.replace(/(\p{L}+) Road(?=,| to )/gu,'$1 __STREET__');
+  const streets=[];
+  text=text.replace(/(\p{L}+) (road)(?=,| to )/giu,(all,prefix,street)=>
+    /^(by|via|using|use)$/i.test(prefix)?all:prefix+' __STREET'+(streets.push(street)-1)+'__');
   const mode = text.match(/\b(sea|air|road|truck|maritime|ocean|flight|ground|plane)\b/i)
     || text.match(/^(ship)$/i);
   if (mode) fields.mode = modes[mode[1].toLowerCase()];
@@ -55,7 +57,7 @@ function parse(message, state={}, now=new Date()) {
   const correction = text.match(/^(?:change |set |update )?(origin|destination|source|from|to)[: ]+(?:to )?(.+)$/i);
   const pair = text.replace(/^.*?\bfrom /i,'').split(/\s+to\s+|\s*(?:→|->)\s*/i);
   const set = (key,value)=>{
-    const name=value.replaceAll('__STREET__','Road').trim().replace(/[, ]+$/,'');
+    const name=value.replace(/__STREET(\d+)__/g,(match,i)=>streets[i]||match).trim().replace(/[, ]+$/,'');
     if (/^[\p{L}\d][\p{L}\p{M}\d .,'’()/#-]{0,299}$/u.test(name) && !/^(ship|route|shipment|yes|confirm|save|ok|no|thanks|please)$/i.test(name)) fields[key]=name;
   };
   if (correction && !/^from .+ to /i.test(text)) {

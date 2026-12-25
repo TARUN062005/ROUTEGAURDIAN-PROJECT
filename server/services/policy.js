@@ -34,9 +34,13 @@ function normalize(mode){return ['sea','ship'].includes(mode)?'sea':mode==='air'
 function closureRank(intel){
  const t=intel.outlook?.traffic;
  if(t?.samples?.some(p=>p.closed===true))return 2;
- return t?.status!=='PARTIAL' && t?.samples?.length && t.samples.every(p=>p.closed===false)?0:1;
+ return t?.status!=='PARTIAL' && t?.samples?.length && t.samples.every(p=>p.closed===false)?0:2;
 }
-Object.assign(exports,{hash,normalize,severity,snapshot,VERSION});
+exports.hash=hash;
+exports.normalize=normalize;
+exports.severity=severity;
+exports.snapshot=snapshot;
+exports.VERSION=VERSION;
 /** @param {any[]} routes */
 exports.rank = routes => {
   const complete=routes.every(r=>Number.isFinite(r.intelligence?.assessment?.exposure) && r.intelligence.assessment.exposure>=0 && r.intelligence.assessment.exposure<=1);
@@ -52,7 +56,6 @@ exports.rank = routes => {
     reasoning:(complete?'Combined weather and geographic exposure':'Geographic risk')+
       ' '+Math.round(best.hazard)+'/100 · '+Math.round(best.distance/1000)+' km.',
     tradeoff:(complete?'':'Weather coverage incomplete. ')+
-      (scored.some(r=>r.closure===2)?'Nearby closure reports need verification. ':'')+
+      (routes.some(r=>r.intelligence.outlook?.traffic?.samples?.some(p=>p.closed===true))?'Nearby closure reports need verification. ':'')+
       'Complete samples with no closures rank before unknown traffic, then lower exposure and shorter time.'};
 };
-

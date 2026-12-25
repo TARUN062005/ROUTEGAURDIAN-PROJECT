@@ -36,20 +36,18 @@ try {
     console.log(`  • ${t.name.padEnd(22)} ${t.title || ''}`);
   }
 
-  // Best-effort live probes — failures are reported but do not fail the test.
-  for (const name of ['rg_health', 'geo_health']) {
+  let failed = false;
+  for (const name of ['rg_health','geo_health']) {
     try {
-      const res = await client.callTool({ name, arguments: {} });
-      const text = (res.content || []).map((c) => c.text).join('\n');
-      console.log(`\n📡 ${name} → ${res.isError ? 'backend unreachable (expected if offline)' : 'OK'}`);
-      console.log(`   ${text.split('\n').slice(0, 3).join(' | ').slice(0, 200)}`);
-    } catch (err) {
-      console.log(`\n📡 ${name} → probe error: ${err.message}`);
+      const response = await client.callTool({name,arguments:{}});
+      if (response.isError || !response.content?.length) throw Error('Probe failed');
+      console.log(name+' OK');
+    } catch {
+      failed=true;
+      console.error(name+' failed');
     }
   }
-
-  console.log('\n✅ Smoke test passed.');
-  process.exitCode = 0;
+  process.exitCode=failed?1:0;
 } catch (err) {
   console.error('❌ Smoke test failed:', err);
   process.exitCode = 1;
