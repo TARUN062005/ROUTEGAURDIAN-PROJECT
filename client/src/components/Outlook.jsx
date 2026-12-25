@@ -36,6 +36,9 @@ export default function Outlook({intel,setTrack}) {
         {w.providers.map(p=><p key={p.provider}>{p.provider} {p.status} {p.cached?'cached':''} {p.checkedAt}</p>)}
       </details>
     </>}
+    {intel.outlook?.traffic && <p>{intel.outlook.traffic.samples?.length
+      ? 'Nearby road speeds (current / free flow) · '+intel.outlook.traffic.samples.map(s=>s.closed?'Closure reported':s.speed+' / '+s.free+' km/h').join(' · ')
+      : intel.outlook.traffic.status==='RATE_LIMITED'?'Traffic provider rate limited.':'Traffic unavailable. Travel times exclude congestion.'}</p>}
     {m && <details><summary className="cursor-pointer">Sea corridors & nearby ports · {m.catalogStatus}</summary>
       {[...m.regions,...m.ports].map(p=>{
         const d=p.activity?.data;

@@ -1,3 +1,4 @@
+const osrmBase = (process.env.OSRM_BASE_URL || 'https://router.project-osrm.org').replace(/\/+$/, '');
 
 const axios = require('axios');
 const NodeCache = require('node-cache');
@@ -11,7 +12,7 @@ const AirportResolver = require('../services/AirportResolver');
 
 const fs = require('fs');
 const path = require('path');
-const cacheFilePath = path.join(__dirname, '..', 'datasets', 'og_image_cache.json');
+const cacheFilePath = path.join(process.env.RG_CACHE_DIR || path.join(require('node:os').homedir(),'.cache','routeguardian'), 'og_image_cache.json');
 
 let persistentCache = {};
 try {
@@ -248,7 +249,7 @@ const queryPhoton = async (q, limit) => {
         const displayName = parts.join(', ');
 
         return {
-          place_id: props.osm_id || Math.floor(Math.random() * 1000000),
+          place_id: props.osm_id || require('node:crypto').createHash('sha256').update(JSON.stringify([props.name,coords])).digest('hex').slice(0,20),
           osm_type: props.osm_type === 'N' ? 'node' : props.osm_type === 'W' ? 'way' : 'relation',
           osm_id: props.osm_id,
           lat: String(coords[1]),
@@ -644,7 +645,7 @@ const isUniqueRoute = (route, existing) => {
  */
 const fetchRoutesFromProvider = async (start, end, profile = 'driving', primaryOnly=false) => {
   try {
-    const osrmUrl = `https://router.project-osrm.org/route/v1/${profile}/${start[1]},${start[0]};${end[1]},${end[0]}?geometries=geojson&alternatives=${!primaryOnly}&steps=${!primaryOnly}&overview=full`;
+    const osrmUrl = `${osrmBase}/route/v1/${profile}/${start[1]},${start[0]};${end[1]},${end[0]}?geometries=geojson&alternatives=${!primaryOnly}&steps=${!primaryOnly}&overview=full`;
     const response = await axios.get(osrmUrl, { timeout: 12000 });
     if (!response.data || !Array.isArray(response.data.routes)) {
       console.warn('[OSRM] Unexpected response shape — returning empty routes');
@@ -899,7 +900,7 @@ const deduplicateWeatherReports = (reports, mode) => {
 
 const getNearestRoadPoint = async (lat, lng) => {
   try {
-    const url = `https://router.project-osrm.org/nearest/v1/driving/${lng},${lat}`;
+    const url = `${osrmBase}/nearest/v1/driving/${lng},${lat}`;
     const response = await axios.get(url, { timeout: 4000 });
     if (response.data && Array.isArray(response.data.waypoints) && response.data.waypoints.length > 0) {
       const location = response.data.waypoints[0].location; // [lng, lat]
@@ -1151,7 +1152,7 @@ const calculateDirections = async (startLat, startLng, endLat, endLng, rawVehicl
     for (const [latOff, lngOff] of [[offsetScale, -offsetScale], [-offsetScale, offsetScale]]) {
       if (paths.length >= 3) break;
       try {
-        const vRes = await axios.get(`https://router.project-osrm.org/route/v1/${profile}/${snappedStart.lng},${snappedStart.lat};${mid[0] + lngOff},${mid[1] + latOff};${snappedEnd.lng},${snappedEnd.lat}?geometries=geojson&overview=full`, {timeout:3500});
+        const vRes = await axios.get(`${osrmBase}/route/v1/${profile}/${snappedStart.lng},${snappedStart.lat};${mid[0] + lngOff},${mid[1] + latOff};${snappedEnd.lng},${snappedEnd.lat}?geometries=geojson&overview=full`, {timeout:3500});
         const candidate=vRes.data.routes?.[0];
         if (candidate?.geometry?.coordinates?.length && candidate.duration<=primary.duration*1.75 &&
             isUniqueRoute(candidate,paths)) paths.push(candidate);
@@ -1371,7 +1372,7 @@ exports.optimizeRoute = async (req, res) => {
     const routes = await computeRouteInternal(from.lat, from.lon, to.lat, to.lon, vehicle, origin, destination);
     const optimized = await require('../services/RouteOptimizationService').optimize(routes, { origin, destination, vehicle });
     if (!optimized.bestRoute) return res.status(503).json({ error: 'No provider routes available' });
-    const decision = require('../services/AutonomousDecisionEngine').evaluate(optimized);
+    const decision = require('../services/RouteRecommendationScreen').evaluate(optimized);
     return res.json({ success: true, optimized, decision });
   } catch {
     return res.status(503).json({ error: 'Route optimization unavailable' });
@@ -1603,7 +1604,7 @@ exports.getShipment = async (req, res) => {
 exports.getAlerts = async (req, res) => {
   try {
     const geoRiskService = require('../services/GeoRiskService');
-    const events = await geoRiskService.getLiveIncidents();
+    const {events,status,worker} = await geoRiskService.feed();
 
     const filteredEvents = events.filter(isThreat).map((e) => {
       const cleaned = cleanEvent(e);
@@ -1621,11 +1622,11 @@ exports.getAlerts = async (req, res) => {
       const severity = getRiskLevel(score);
       return {
         id: e.canonical_event_id || e.event_id || e.id || e.source_url || String(idx),
-        sourceType: 'CACHED', ingestedAt: e.ingested_at,
+        sourceType: status==='cached'?'CACHED':'RECENT', ingestedAt: e.ingested_at,
         title: e.headline,
         severity: severity,
         category: e.label,
-        country: e.zone || 'Global waters/transit',
+        country: e.zone || 'Location unspecified',
         published: e.published_at,
         source: e.publisher,
         source_url: e.source_url,
@@ -1637,7 +1638,7 @@ exports.getAlerts = async (req, res) => {
       };
     });
 
-    res.json({ success: true, alerts, count: alerts.length });
+    res.json({ success: true, alerts, count: alerts.length,status,worker });
   } catch (error) {
     console.error('[getAlerts] Error:', error.message);
     res.status(500).json({ error: "Risk Feed Offline." });
@@ -1679,7 +1680,7 @@ exports.resolvePort = async (req, res) => {
       if (name && isValidLocation(name)) {
         const matches = await portResolver.searchByName(name, 5);
         return res.json({
-          success: true,
+          success: true, dataset:portResolver.dataset ?? null,
           isPort: false,
           distanceKm: null,
           nearestPort: null,
@@ -1688,7 +1689,7 @@ exports.resolvePort = async (req, res) => {
         });
       }
       return res.json({
-        success: true,
+        success: true, dataset:portResolver.dataset ?? null,
         isPort: false,
         distanceKm: null,
         nearestPort: null,
@@ -1700,7 +1701,7 @@ exports.resolvePort = async (req, res) => {
     const result = await portResolver.resolve({ lat, lon, name });
 
     return res.json({
-      success: true,
+      success: true, dataset:portResolver.dataset ?? null,
       isPort: result.isPort,
       distanceKm: result.distanceKm,
       nearestPort: result.nearestPort,
@@ -1721,7 +1722,7 @@ exports.resolveAirport = async (req, res) => {
       if (name && isValidLocation(name)) {
         const matches = await airportResolver.searchByName(name, 5);
         return res.json({
-          success: true,
+          success: true, dataset:airportResolver.dataset ?? null,
           isAirport: false,
           distanceKm: null,
           nearestAirport: null,
@@ -1730,7 +1731,7 @@ exports.resolveAirport = async (req, res) => {
         });
       }
       return res.json({
-        success: true,
+        success: true, dataset:airportResolver.dataset ?? null,
         isAirport: false,
         distanceKm: null,
         nearestAirport: null,
@@ -1742,7 +1743,7 @@ exports.resolveAirport = async (req, res) => {
     const result = await airportResolver.resolve({ lat, lon, name });
 
     return res.json({
-      success: true,
+      success: true, dataset:airportResolver.dataset ?? null,
       isAirport: result.isAirport,
       distanceKm: result.distanceKm,
       nearestAirport: result.nearestAirport,
@@ -1755,35 +1756,22 @@ exports.resolveAirport = async (req, res) => {
   }
 };
 
-const getDeterministicRecommendation = (routes) => {
-  let bestIndex = 0;
-  let bestScore = Infinity;
-
-  const scored = routes.map((r, idx) => {
-    const distKm = (r.distance || 0) / 1000;
-    const durHrs = (r.duration || 0) / 3600;
-    const risk = r.intelligence.riskScore;
-
-    const score = distKm + (durHrs * 10) + (risk * 15);
-    if (score < bestScore) {
-      bestScore = score;
-      bestIndex = idx;
-    }
-    return { idx, score, distKm, durHrs, risk, summary: r.summary || `Route ${idx + 1}` };
-  });
-
-  const bestRoute = routes[bestIndex];
-  const summary = bestRoute.summary || `Route ${bestIndex + 1}`;
-  const reasoning = `Deterministic recommendation selected ${summary} based on calculated tradeoff matrix (Distance: ${Math.round(scored[bestIndex].distKm)} km, Duration: ${scored[bestIndex].durHrs.toFixed(1)} hrs, Risk Score: ${scored[bestIndex].risk}/100).`;
-  const tradeoff = `Prioritized overall safety, distance, and transit time efficiency.`;
-
-  return {
-    source: 'ESTIMATED',
-    recommendedIndex: bestIndex,
-    label: summary,
-    reasoning,
-    tradeoff
-  };
+const getDeterministicRecommendation = routes => {
+  const complete=routes.every(r=>Number.isFinite(r.intelligence?.assessment?.exposure) && r.intelligence.assessment.exposure>=0 && r.intelligence.assessment.exposure<=1);
+  const scored=routes.map((r,index)=>({
+    index, duration:r.duration, distance:r.distance,
+    hazard:complete?r.intelligence.assessment.exposure*100:r.intelligence.riskScore,
+    closure:r.intelligence.outlook?.traffic?.samples?.some(p=>p.closed)===true
+  }));
+  const best=scored.sort((a,b)=>Number(a.closure)-Number(b.closure)||a.hazard-b.hazard||
+    a.duration-b.duration||a.distance-b.distance)[0];
+  return {source:'Risk comparison',recommendedIndex:best.index,
+    label:best.index?'Alternative '+best.index:'Optimal',
+    reasoning:(complete?'Combined weather and geographic exposure':'Geographic risk')+
+      ' '+Math.round(best.hazard)+'/100 · '+Math.round(best.distance/1000)+' km.',
+    tradeoff:(complete?'':'Weather coverage incomplete. ')+
+      (scored.some(r=>r.closure)?'Nearby closure reports need verification. ':'')+
+      'Routes without nearby closure reports rank first, then lower exposure and shorter time.'};
 };
 
 exports.compareRoutes = async (req, res) => {
@@ -1796,7 +1784,7 @@ exports.compareRoutes = async (req, res) => {
     if (!Array.isArray(routes) || routes.length > 5 || routes.some(r => !r || !Number.isFinite(r.distance))) {
       return res.status(400).json({ success: false, error: 'Invalid route comparison' });
     }
-    if (routes.some(r => !Number.isFinite(r.intelligence?.riskScore))) {
+    if (routes.some(r => !Number.isFinite(r.intelligence?.riskScore) || r.intelligence.riskScore<0 || r.intelligence.riskScore>100 || !Number.isFinite(r.duration) || r.duration<=0)) {
       return res.json({ success: false, recommendation: null, reason: 'Risk evidence unavailable' });
     }
     const cacheKey = require('node:crypto').createHash('sha256')
@@ -1810,21 +1798,7 @@ exports.compareRoutes = async (req, res) => {
     res.json({ success: true, recommendation });
   } catch (error) {
     console.error('compareRoutes error:', error.message);
-    // Even if something else crashes, guarantee NO 500 error for comparison route request!
-    try {
-      const fallback = getDeterministicRecommendation(req.body.routes || []);
-      return res.json({ success: true, recommendation: fallback });
-    } catch (fallbackErr) {
-      res.status(200).json({
-        success: true,
-        recommendation: {
-          recommendedIndex: 0,
-          label: req.body?.routes?.[0]?.summary || 'Optimal Route',
-          reasoning: 'Fallback recommendation selected based on first available path due to comparison engine degradation.',
-          tradeoff: 'No detailed comparison was generated.'
-        }
-      });
-    }
+    return res.status(503).json({success:false,recommendation:null,reason:'Comparison unavailable'});
   }
 };
 

@@ -1,0 +1,19 @@
+{
+  "name": "routeguardian-mcp-server",
+  "version": "1.0.0",
+  "description": "MCP (Model Context Protocol) stdio server bridging the RouteGuardian Express API and the Geopolitical geo-risk-engine FastAPI as MCP tools",
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "smoke": "node scripts/smoke-test.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.25.0"
+  }
+}

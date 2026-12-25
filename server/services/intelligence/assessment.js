@@ -3,11 +3,12 @@ const { maritime } = require('./maritime');
 
 async function outlook(path, seconds, mode) {
   try { segments(path, seconds); } catch { return null; }
-  const [weather, marine] = await Promise.all([
+  const [weather, marine, traffic] = await Promise.all([
     forecast(path, seconds, mode).catch(() => null),
-    ['ship','sea'].includes(mode) ? maritime(path).catch(() => null) : null
+    ['ship','sea'].includes(mode) ? maritime(path).catch(() => null) : null,
+    require('../ai/TrafficAgent').sample(path,mode).catch(()=>null)
   ]);
-  return { weather, marine };
+  return { weather, marine, traffic };
 }
 
 function assess(plan, geo) {
@@ -53,7 +54,7 @@ async function answer(message, userId, prisma, ids, jobs) {
     return 'Saved geographic scores (20 newest active shipments at most, not refreshed):\n' +
       rows.map(r=>r.origin+' → '+r.destination+' · '+(r.riskScore ?? 'unknown')+' · saved '+r.createdAt.toISOString()).join('\n');
   }
-  if (!/explain|summarize|risk|incidents?|news|waves?|forecast|weather|red sea|chokepoint|delay|safer route|lowest.*risk|compare.*(?:sea|road|air|route)|port activity|wind speed/i.test(message)) return null;
+  if (!/traffic|congestion|explain|summarize|risk|incidents?|news|waves?|forecast|weather|red sea|chokepoint|delay|safer route|lowest.*risk|compare.*(?:sea|road|air|route)|port activity|wind speed/i.test(message)) return null;
   const reports = [], scores = [];
   const accessible = [...new Set(Array.isArray(ids)?ids.slice(0,3):[])];
   for (const id of accessible) {
@@ -61,6 +62,10 @@ async function answer(message, userId, prisma, ids, jobs) {
     const job = await jobs.getJob(id);
     if (job?.ownerId !== userId || !job.result?.outlook) continue;
     const { weather:w, marine:m } = job.result.outlook;
+    if (/traffic|congestion/i.test(message)) {
+      reports.push(job.origin+' → '+job.destination+' · '+require('../ai/TrafficAgent').describe(job.result.outlook.traffic));
+      continue;
+    }
     const warnings = w?.rows.filter(r=>r.warnings.length).map(r=>r.eta+' '+r.warnings.join(', '));
     const value = job.result.assessment?.exposure;
     const n = reports.length+1;

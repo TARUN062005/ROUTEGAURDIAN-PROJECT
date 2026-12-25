@@ -79,3 +79,14 @@ test('street names and postcodes fill the requested slot without changing mode',
   assert.deepEqual(parse('MG Road',{mode:'road'}),{origin:'MG Road'});
   assert.deepEqual(parse('by road',{mode:'sea'}),{mode:'road'});
 });
+
+test('AI tool selection accepts only read-only actions and rejects out-of-range output',async t=>{
+  delete require.cache[require.resolve('../services/routy/gateway')];
+  const gateway=require('../services/routy/gateway');
+  process.env.ROUTY_PROVIDER='ollama';
+  process.env.OLLAMA_MODEL='test';
+  const mock=t.mock.method(axios,'post',async()=>({data:{response:'[3]'}}));
+  assert.equal(await gateway.classify('u','Will it rain?'),'weather');
+  mock.mock.mockImplementation(async()=>({data:{response:'[99]'}}));
+  assert.equal(await gateway.classify('u','do something'),null);
+});

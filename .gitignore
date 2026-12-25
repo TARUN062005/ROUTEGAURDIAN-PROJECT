@@ -11,3 +11,12 @@
 /.vscode-test
 /.vscode-test-insiders
 /.vscode-remote
+
+# Local tooling and credentials
+/.taste-skill/
+/_restart_stack.ps1
+/.mcp.json
+*.code-workspace
+.env
+.env.*
+!.env.example

@@ -543,7 +543,7 @@ class GeoRiskService {
         const selected = useSingleMode ? [modes?.[engineMode]] : Object.values(modes || {});
         if (!selected.length || selected.some(r => !r || !Array.isArray(r.events) ||
           (!r.events.length && (r.risk_score != null || r.safety_score != null)) ||
-          r.events.some(e => !e || e.seeded || e.provider === 'seed') ||
+          r.events.some(e => !e || e.seeded || e.provider === 'seed' || e.source === 'seed') ||
           [r.risk_score, r.safety_score].some(v => v != null && !(Number.isFinite(v) && v >= 0 && v <= 1)))) {
           throw Object.assign(new Error('Invalid risk response'), { code: 'INVALID_RISK' });
         }
@@ -599,84 +599,38 @@ class GeoRiskService {
    * Refreshes aggregated incidents in the background.
    */
   async recentEvents() {
-    return require('./routy/gateway').shared('incidents',[],120000,async()=>{
+    return require('./routy/gateway').shared('incidents',[this.baseUrl],120000,async()=>{
       const {data}=await axios.get(this.baseUrl+'/recent-incidents',{timeout:2800});
       if(!Array.isArray(data)) throw Error('Unexpected incident response');
-      return data;
+      return data.filter(e=>e && !e.seeded && ![e.provider,e.source,e.classification_method].includes('seed')
+        && e.headline && /^https?:\/\//i.test(e.source_url) && Number.isFinite(Date.parse(e.published_at)));
     });
   }
 
   async refreshLiveIncidentsInBackground() {
-    try {
-      globalAlertsCache.set('global-aggregated-alerts',await this.recentEvents(),300);
-      return;
-    } catch { /* Older Geo Engine deployments only support corridor analysis. */ }
-    console.log('[GeoRiskService] Background refresh of live aggregated alerts started...');
-    const corridors = [
-      { origin: 'Shanghai, China', destination: 'Rotterdam, Netherlands' },
-      { origin: 'Tokyo, Japan', destination: 'Los Angeles, USA' },
-      { origin: 'London, UK', destination: 'New York, USA' },
-      { origin: 'Dubai, UAE', destination: 'Singapore' },
-    ];
-
-    const results = [];
-    for (const c of corridors) {
-      try {
-        const res = await this.analyzeRoute(c.origin, c.destination, null, 300, 0.1);
-        results.push(res);
-      } catch (err) {
-        console.warn(`[GeoRiskService] Failed background aggregation query for ${c.origin} → ${c.destination}: ${err.message}`);
-        results.push(null);
-      }
-      // Spacing delay to prevent rate-limiter (429) triggers on Render
-      await new Promise(resolve => setTimeout(resolve, 1500));
-    }
-
-    const uniqueEventsMap = new Map();
-    for (const res of results) {
-      if (!res || !res.modes) continue;
-      for (const modeData of Object.values(res.modes)) {
-        if (!modeData.events || !Array.isArray(modeData.events)) continue;
-        for (const event of modeData.events) {
-          const locStr = event.location ? `${event.location[0].toFixed(3)},${event.location[1].toFixed(3)}` : '0,0';
-          const key = `${event.headline || ''}_${locStr}`;
-          if (!uniqueEventsMap.has(key)) {
-            uniqueEventsMap.set(key, event);
-          } else {
-            const existing = uniqueEventsMap.get(key);
-            if ((event.confidence || 0) > (existing.confidence || 0)) {
-              uniqueEventsMap.set(key, event);
-            }
-          }
-        }
-      }
-    }
-
-    const aggregatedEvents = Array.from(uniqueEventsMap.values());
-    if (aggregatedEvents.length > 0) {
-      console.log(`[GeoRiskService] Background refresh success. Aggregated ${aggregatedEvents.length} unique events.`);
-      globalAlertsCache.set('global-aggregated-alerts', aggregatedEvents);
-      globalAlertsCache.set('global-alerts', aggregatedEvents);
-    } else {
-      console.log('[GeoRiskService] Background refresh returned 0 events. Retaining previous cache.');
-    }
+    const events=await this.recentEvents();
+    globalAlertsCache.set('global-alerts',events,900);
+    return events;
   }
 
-  /**
-   * Fetch aggregated live incidents across major trade corridors.
-   * Natively SWR-driven, never blocks the main threat feed load.
-   */
+  async feed() {
+    const [events,worker]=await Promise.all([
+      this.refreshLiveIncidentsInBackground().catch(()=>null),
+      require('./routy/gateway').shared('worker',[this.baseUrl],30000,async()=>{
+        const {data}=await axios.get(this.baseUrl+'/worker-status',{timeout:2000});
+        return {status:data?.status || 'unknown',completed:data?.completed || null,lastWrite:data?.lastWrite || null};
+      }).catch(()=>({status:'unknown'}))
+    ]);
+    const cached=globalAlertsCache.get('global-alerts');
+    return {events:events??cached??[],worker,status:events===null?(cached?.length?'cached':'unavailable'):events.length?'available':'empty'};
+  }
+
   async getLiveIncidents() {
-    const cacheKey = 'global-aggregated-alerts';
-    if (globalAlertsCache.has(cacheKey)) {
-      return globalAlertsCache.get(cacheKey);
-    }
-    try { return await this.recentEvents(); }
-    catch { return []; }
+    return (await this.feed()).events;
   }
 
   async getAlertsAlongRoute(routeCoords) {
-    // Priority 1: Live ML incidents
+    // Recent incident reports, with a bounded cache
     try {
       const liveAlerts = await this.getLiveIncidents();
       const filtered = this.filterAlertsByRoute(liveAlerts, routeCoords);

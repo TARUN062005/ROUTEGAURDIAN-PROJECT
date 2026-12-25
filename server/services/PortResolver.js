@@ -28,6 +28,7 @@ class PortResolver {
 
   async ensureDataset() {
     if (this.loadingPromise) return this.loadingPromise;
+    if (this.nextCheck>Date.now()) return;
     this.loadingPromise = (async () => {
       fs.mkdirSync(this.datasetDir, { recursive: true });
       let shouldDownload = true;
@@ -48,7 +49,7 @@ class PortResolver {
               'Accept': 'text/csv,*/*',
             },
           });
-          fs.writeFileSync(this.datasetPath, response.data);
+          require('./referenceData').replace(this.datasetPath,response.data,'Main Port Name');
         } catch (downloadErr) {
           console.warn(`[PortResolver] Failed to download fresh ports.csv, falling back to existing data:`, downloadErr.message);
           if (!fs.existsSync(this.datasetPath)) {
@@ -58,6 +59,7 @@ class PortResolver {
       }
 
       const csv = fs.readFileSync(this.datasetPath, 'utf8');
+      this.dataset=require('./referenceData').metadata(this.datasetPath,csv,MAX_AGE_DAYS);
       const records = parse(csv, {
         columns: true,
         skip_empty_lines: true,
@@ -76,20 +78,6 @@ class PortResolver {
 
         const searchName = normalize(name);
         const searchAlt = normalize(altName);
-        const searchCountry = normalize(countryCode);
-
-        // Filter out all default UAE/Dubai ports to snap/resolve strictly to commercial ports only
-        if (
-          searchCountry.includes('united arab emirates') ||
-          searchCountry === 'ae' ||
-          searchName.includes('dubayy') ||
-          searchAlt.includes('dubayy') ||
-          searchName.includes('dubai') ||
-          searchAlt.includes('dubai')
-        ) {
-          return null;
-        }
-
         return {
           name,
           altName,
@@ -103,59 +91,10 @@ class PortResolver {
         };
       }).filter(Boolean);
 
-      // Inject UAE commercial seaports strictly
-      const uaeCommercialPorts = [
-        {
-          name: 'Jebel Ali Port',
-          altName: 'Mina Jebel Ali; Mina Jabal Ali',
-          unlocode: 'AE JEA',
-          countryCode: 'AE',
-          lat: 25.016667,
-          lon: 55.049999,
-          searchName: 'jebel ali port',
-          searchAlt: 'mina jebel ali mina jabal ali',
-          searchCountry: 'ae'
-        },
-        {
-          name: 'Port Rashid',
-          altName: 'Mina Rashid; Dubai',
-          unlocode: 'AE DXB',
-          countryCode: 'AE',
-          lat: 25.266667,
-          lon: 55.299999,
-          searchName: 'port rashid',
-          searchAlt: 'mina rashid dubai',
-          searchCountry: 'ae'
-        },
-        {
-          name: 'Khalifa Port',
-          altName: 'Mina Khalifa',
-          unlocode: 'AE KHL',
-          countryCode: 'AE',
-          lat: 24.85,
-          lon: 54.68,
-          searchName: 'khalifa port',
-          searchAlt: 'mina khalifa',
-          searchCountry: 'ae'
-        },
-        {
-          name: 'Abu Dhabi Port',
-          altName: 'Mina Zayed; Abu Zaby',
-          unlocode: 'AE AUH',
-          countryCode: 'AE',
-          lat: 24.500000,
-          lon: 54.333333,
-          searchName: 'abu dhabi port',
-          searchAlt: 'mina zayed abu zaby',
-          searchCountry: 'ae'
-        }
-      ];
-      this.ports.push(...uaeCommercialPorts);
-
       this.prefixIndex = new Map();
       this.ports.forEach(port => {
         let searchCountry = normalize(port.countryCode);
-        if (searchCountry === 'ae') {
+        if (searchCountry === 'ae' || searchCountry === 'united arab emirates') {
           searchCountry = 'ae united arab emirates uae';
         }
         port.searchCountry = searchCountry;
@@ -183,7 +122,10 @@ class PortResolver {
       });
     })();
 
-    return this.loadingPromise;
+    try {
+      await this.loadingPromise;
+      this.nextCheck=Date.now()+3600000;
+    } finally { this.loadingPromise=null; }
   }
 
   async searchByName(query, limit = 5) {

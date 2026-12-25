@@ -110,14 +110,29 @@ exports.agentChat = async (req, res) => {
     };
 
     const reply = text=>res.json({success:true,type:'CHAT',message:text,state:currentState});
-    const cmd=message.trim();
+    let cmd=message.trim();
+    if (/^(?:how (?:fresh|old)|when|is|check|show).*\b(feed|worker|last import|news updated)\b/i.test(cmd)) {
+      const {worker,status}=await geoRiskService.feed();
+      return reply('Incident feed: '+status+'. Worker: '+worker.status+'. Last import: '+(worker.lastWrite||'unknown')+'.');
+    }
+    if (/^(?:show |list |what are (?:the )?)?(?:latest|recent|global) (?:events|incidents|news|alerts)\??$/i.test(cmd)) {
+      const {events,status,worker}=await geoRiskService.feed();
+      return reply('Incident feed: '+status+' · Worker: '+worker.status+'\n'+
+        (events.slice(0,4).map(e=>[e.published_at,e.headline,e.source_url].join(' · ')).join('\n') || 'No reports available. Safety unknown.'));
+    }
+    if (/\b(?:my deliveries|my orders|my cargo|my loads|my consignments)\b/i.test(cmd)) cmd='my shipments';
+    if (/\b(?:safest|least risky|which route|better route|best option)\b/i.test(cmd) && !/\bto\b/i.test(cmd)) cmd='compare routes';
+    if (/^(?:how about|what about|and) (?:the )?(?:rain|storms?|wind|temperature)\b/i.test(cmd)) cmd='weather';
+    if (/^(?:what|which|why|when|can|how|where|do|is|are)\b/i.test(cmd) &&
+        !/\b(?:from|to|shipments?|weather|traffic|risk|compare|delay|news|waves?|incidents?|forecast|port|help|summary|route|red sea|what can you do)\b/i.test(cmd))
+      cmd=await gateway.classify(userId,cmd)||cmd;
     if (/^(summary|show route|show details|what have you got|my route)\??$/i.test(cmd)) {
       const details=['origin','destination','mode','cargo','date','time','priority']
         .filter(k=>currentState[k]).map(k=>k+' · '+currentState[k]);
       return reply(details.join('\n')||'No route yet. Try “Mumbai to Dubai by sea”.');
     }
     if (/^(hi|hello|hey|help|thanks|thank you|what can you do)[!.? ]*$/i.test(cmd))
-      return reply('Try “Mumbai to Dubai by sea”, “show my shipments”, or “explain the risk” after analyzing a route.');
+      return reply('I can plan a route, check your shipments and look up reports. Try “Mumbai to Dubai by sea”, “latest news” or “check worker”.');
     const routeCommand=/\bfrom .+ to .+/i.test(cmd) && !/\b(risk|weather|news|incident|forecast|compare)\b/i.test(cmd);
     const responseText = !routeCommand && await require('../services/intelligence/assessment').answer(
       cmd, userId, prisma, req.body.jobIds, require('../services/RiskJobService'));

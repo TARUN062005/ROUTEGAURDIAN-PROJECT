@@ -35,6 +35,7 @@ class AirportResolver {
 
   async ensureDataset() {
     if (this.loadingPromise) return this.loadingPromise;
+    if (this.nextCheck>Date.now()) return;
     this.loadingPromise = (async () => {
       fs.mkdirSync(this.datasetDir, { recursive: true });
       let shouldDownload = true;
@@ -48,7 +49,7 @@ class AirportResolver {
       if (shouldDownload) {
         try {
           const response = await axios.get(this.downloadUrl, { responseType: 'arraybuffer', timeout: 20000 });
-          fs.writeFileSync(this.datasetPath, response.data);
+          require('./referenceData').replace(this.datasetPath,response.data,'latitude_deg');
         } catch (downloadErr) {
           console.warn(`[AirportResolver] Failed to download fresh airports.csv, falling back to existing data:`, downloadErr.message);
           if (!fs.existsSync(this.datasetPath)) {
@@ -58,6 +59,7 @@ class AirportResolver {
       }
 
       const csv = fs.readFileSync(this.datasetPath, 'utf8');
+      this.dataset=require('./referenceData').metadata(this.datasetPath,csv,MAX_AGE_DAYS);
       const records = parse(csv, {
         columns: true,
         skip_empty_lines: true,
@@ -135,7 +137,10 @@ class AirportResolver {
       });
     })();
 
-    return this.loadingPromise;
+    try {
+      await this.loadingPromise;
+      this.nextCheck=Date.now()+3600000;
+    } finally { this.loadingPromise=null; }
   }
 
   async searchByName(query, limit = 5) {

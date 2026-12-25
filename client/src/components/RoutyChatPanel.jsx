@@ -940,7 +940,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
                 </div>
                 <div className="text-left">
                   <p className="text-base font-semibold text-white">Routy</p>
-                  <span role="status" className="text-xs text-slate-300">{isThinking ? stage || 'Thinking…' : isListening ? 'Listening…' : ''}</span>
+                  <span role="status" className="text-xs text-slate-300">{isThinking ? stage || 'Thinking…' : isListening ? 'Listening…' : 'Route assistant'}</span>
                 </div>
               </div>
               <div className="flex items-center gap-1">

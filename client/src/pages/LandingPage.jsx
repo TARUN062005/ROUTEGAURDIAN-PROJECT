@@ -1,8 +1,9 @@
+import FeedStatus from '../components/FeedStatus';
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { 
   Shield, ArrowRight, Globe, Anchor,
-  Plane, Truck, MapPin, Layers, Cpu, Compass
+  Plane, Truck, Layers, Cpu, Compass
 } from 'lucide-react';
 import { useAuth } from '../lib/auth/hooks/useAuth';
 import axios from 'axios';
@@ -52,6 +53,7 @@ const PRESETS = [
 const LandingPage = () => {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
+  const [feed,setFeed]=useState(null);
   const [incidents, setIncidents] = useState([]);
   const [fetchingIncidents, setFetchingIncidents] = useState(true);
   const [activePreset, setActivePreset] = useState(0);
@@ -65,11 +67,13 @@ const LandingPage = () => {
   useEffect(() => {
     const fetchIncidents = async () => {
       try {
-        const res = await axios.get(`${BASE_URL}/api/auth/intelligence-preview`);
+        const res = await axios.get(`${BASE_URL}/api/auth/intelligence-preview`,{timeout:6500});
         if (res.data?.success && Array.isArray(res.data.incidents)) {
           setIncidents(res.data.incidents);
+          setFeed(res.data);
         }
       } catch (err) {
+        setFeed({status:'unavailable'});
         console.warn('Failed to load intelligence preview:', err.message);
       } finally {
         setFetchingIncidents(false);
@@ -310,12 +314,10 @@ const LandingPage = () => {
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-3 text-left">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-500/10 border border-red-500/20 text-red-400 text-[10px] font-black uppercase tracking-wider">
-                GEO_RISK_ENGINE Threat Feed
+                Geopolitical reports
               </div>
               <h2 className="text-2xl sm:text-3xl font-black text-white uppercase">Incident reports</h2>
-              <p className="text-slate-300 text-xs sm:text-sm max-w-lg leading-relaxed font-medium">
-                Active alerts currently cached in our platform georisk index. Operations monitors evaluate these threats to protect transiting vessels.
-              </p>
+              <FeedStatus feed={feed}/>
             </div>
             <Link to="/auth" className="flex items-center gap-1.5 text-xs text-cyan-400 font-extrabold hover:text-cyan-300 hover:underline flex-shrink-0 transition-colors">
               Access Full Threat Feed <ArrowRight size={12} />
@@ -335,17 +337,11 @@ const LandingPage = () => {
           ) : incidents.length > 0 ? (
             <div className="grid md:grid-cols-3 gap-6">
               {incidents.map((inc, i) => {
-                const isCritical = inc.severity?.toUpperCase() === 'CRITICAL';
-                const isHigh = inc.severity?.toUpperCase() === 'HIGH';
-                const severityColor = isCritical ? 'text-red-400 bg-red-500/10 border-red-500/25' : isHigh ? 'text-orange-400 bg-orange-500/10 border-orange-500/25' : 'text-yellow-400 bg-yellow-500/10 border-yellow-500/25';
-
                 return (
                   <div key={i} className="bg-slate-950 border border-slate-900/60 rounded-2xl p-5 hover:border-slate-800 transition-all duration-300 flex flex-col justify-between text-left space-y-4">
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <span className={`px-2.5 py-0.5 rounded text-xs font-black uppercase tracking-wider border ${severityColor}`}>
-                          {inc.severity || 'Medium'} Risk
-                        </span>
+                        <time className="text-xs text-slate-300" dateTime={inc.published_at}>{new Date(inc.published_at).toLocaleDateString()}</time>
                         <span className="text-xs text-slate-300 font-bold uppercase tracking-wider">{inc.category || 'general'}</span>
                       </div>
                       <h4 className="text-xs sm:text-sm font-extrabold text-white leading-relaxed line-clamp-3">
@@ -354,11 +350,7 @@ const LandingPage = () => {
                     </div>
 
                     <div className="flex items-center justify-between text-[10px] text-slate-300 border-t border-slate-800/50 pt-3 flex-shrink-0">
-                      <div className="flex items-center gap-1 font-semibold truncate max-w-[130px]">
-                        <MapPin size={10} className="text-slate-300 flex-shrink-0" />
-                        <span className="truncate">{inc.location}</span>
-                      </div>
-                      <span className="font-semibold text-slate-600 flex-shrink-0">{inc.publisher || 'RG Intel'}</span>
+                      <a href={inc.source_url} rel="noopener noreferrer" target="_blank" className="text-sm underline text-cyan-300 truncate">{inc.publisher || 'Read source'}</a>
                     </div>
                   </div>
                 );
@@ -366,7 +358,7 @@ const LandingPage = () => {
             </div>
           ) : (
             <div className="bg-slate-950 border border-slate-900/60 rounded-2xl p-8 text-center text-slate-300 font-semibold text-xs tracking-wider uppercase">
-              No active tactical incidents reported. Threat stream clear.
+              An empty feed does not establish safe conditions.
             </div>
           )}
         </div>

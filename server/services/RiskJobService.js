@@ -200,7 +200,7 @@ class RiskJobService {
    * Multi-level intelligence pipeline.
    * 
    * Level 1: Weather Analysis       — instant, uses open-meteo
-   * Level 2: Threat Zone Detection   — instant, uses seeded + cached alerts
+   * Level 2: Threat Zone Detection   — instant, uses available corridor evidence
    * Level 3: News Correlation        — fast, uses cached incidents  
    * Level 4: Deep Risk Scoring       — slow, may timeout (ML engine)
    * 
@@ -293,7 +293,7 @@ class RiskJobService {
 
     // ═══════════════════════════════════════════════════════════════════
     // LEVEL 2: Route Alerts (Phase 5 — independent of ML scoring)
-    // Uses: Live incidents → Cached incidents → Seeded incidents
+    // Uses: Recent incidents → cached evidence → empty list
     // ═══════════════════════════════════════════════════════════════════
     try {
       console.log(`[RISK JOB PROGRESS] jobId=${jobId} level=2 stage=alerts`);
@@ -537,6 +537,11 @@ class RiskJobService {
     }
     
     intelligence.outlook = await plan;
+    if (intelligence.aiReport && intelligence.outlook?.traffic) {
+      const description=require('./ai/TrafficAgent').describe(intelligence.outlook.traffic);
+      intelligence.aiReport.operationalImpact=description;
+      intelligence.aiReport.operational_impact=description;
+    }
     intelligence.assessment = assess(intelligence.outlook,
       intelligence.provenance?.degraded === false && Number.isFinite(intelligence.riskScore)
         ? intelligence.riskScore / 100 : null);
@@ -546,6 +551,7 @@ class RiskJobService {
     intelligence.signals = require('./RiskScoringEngine').analyzeRisk({
       reports: weatherReports, events: intelligence.provenance?.events || [], risk: intelligence.riskScore
     });
+    if (intelligence.outlook?.traffic) intelligence.signals.factors.traffic=intelligence.outlook.traffic;
     intelligence.degraded = intelligence.provenance?.degraded ?? true;
     return intelligence;
   }

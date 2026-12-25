@@ -1,3 +1,4 @@
+import FeedStatus from '../components/FeedStatus';
 import React, { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
@@ -63,6 +64,7 @@ const formatDate = (dateString) => {
 
 const NotificationsPage = () => {
   const [loading, setLoading] = useState(true);
+  const [feed,setFeed]=useState(null);
   const [alerts, setAlerts] = useState([]);
   const [openAlert, setOpenAlert] = useState(null);
   const [modalContent, setModalContent] = useState("");
@@ -109,11 +111,14 @@ const NotificationsPage = () => {
       if (res.data?.success) {
         const freshAlerts = res.data.alerts || [];
         setAlerts(freshAlerts);
+        setFeed(res.data);
         sessionStorage.setItem("global_alerts_cache", JSON.stringify(freshAlerts));
       } else {
+        setFeed({status:"unavailable"});
         toast.error("Failed to load live risk feed");
       }
     } catch (err) {
+      setFeed(previous=>({status:previous?.status==='cached' || previous?.alerts?.length?'cached':'unavailable'}));
       toast.error(err.response?.data?.message || "Failed to load live risk feed");
     } finally {
       setLoading(false);
@@ -125,6 +130,10 @@ const NotificationsPage = () => {
     if (cached) {
       try {
         const parsed = JSON.parse(cached);
+        if(!Array.isArray(parsed) || !parsed.length || parsed.some(e=>!e.source_url ||
+          !Number.isFinite(Date.parse(e.published)) || Date.now()-Date.parse(e.published)>72*3600000))
+          throw Error('Expired cache');
+        setFeed({status:'cached'});
         setAlerts(parsed);
         setLoading(false);
         fetchAlerts(true);
@@ -206,8 +215,9 @@ const NotificationsPage = () => {
             </p>
             <h1 className="text-3xl font-black tracking-tight text-white">Global Risk Alerts</h1>
             <p className="text-sm mt-1 text-[#9AA7B5]">
-              Reports from the global feed. Individual routes use a separate corridor analysis.
+              Route assessments use reports near the selected path.
             </p>
+            <FeedStatus feed={feed}/>
           </div>
           <button
             onClick={fetchAlerts}
@@ -443,8 +453,8 @@ const NotificationsPage = () => {
                             <span className="truncate text-white">{formatDate(n.published)}</span>
                           </div>
                           <div className="flex flex-col gap-1 text-center border-l border-white/5">
-                            <span className="text-[7px] uppercase text-slate-500 font-black">Accuracy</span>
-                            <span className="text-cyan-400 font-extrabold">{n.confidence != null ? `${Math.round(n.confidence * 100)}%` : 'N/A'}</span>
+                            <span className="text-[7px] uppercase text-slate-500 font-black">Match score</span>
+                            <span className="text-cyan-400 font-extrabold">{n.confidence != null ? Number(n.confidence).toFixed(2) : 'N/A'}</span>
                           </div>
                           <div className="flex flex-col gap-1 text-right border-l border-white/5">
                             <span className="text-[7px] uppercase text-slate-500 font-black">Impact</span>
@@ -601,8 +611,8 @@ const NotificationsPage = () => {
                     </div>
                     {openAlert.confidence != null && (
                       <div>
-                        <p className="font-semibold text-[10px] uppercase tracking-wider text-[#9AA7B5]">ML Confidence</p>
-                        <p className="font-bold mt-1 text-[#00C2FF]">{(openAlert.confidence * 100).toFixed(0)}%</p>
+                        <p className="font-semibold text-[10px] uppercase tracking-wider text-[#9AA7B5]">Rule match score</p>
+                        <p className="font-bold mt-1 text-[#00C2FF]">{Number(openAlert.confidence).toFixed(2)} / 1</p>
                       </div>
                     )}
                     {openAlert.intensity != null && (

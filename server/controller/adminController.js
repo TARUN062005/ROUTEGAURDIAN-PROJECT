@@ -1620,11 +1620,12 @@ class AdminController {
       // CTA URL validation
       if (cta?.url && cta.url.trim()) {
         try {
-          const dummyOrigin = process.env.CLIENT_URL ? process.env.CLIENT_URL.split(',')[0].trim() : 'https://example.com';
-          const urlToCheck = cta.url.startsWith("/") ? `${dummyOrigin}${cta.url}` : cta.url;
-          const parsed = new URL(urlToCheck);
-
-          if (!cta.url.startsWith("/") && !["http:", "https:"].includes(parsed.protocol)) {
+          const link=cta.url.trim();
+          const relative=link.startsWith('/');
+          const base=relative?new URL(process.env.CLIENT_URL.split(',')[0].trim()):undefined;
+          const parsed=new URL(link,base);
+          if (!['http:','https:'].includes(parsed.protocol) || parsed.username || parsed.password ||
+              (relative && (parsed.origin!==base.origin || link.startsWith('//') || link.includes('\\')))) {
             return res.status(400).json({
               success: false,
               message: "CTA URL must be http or https",

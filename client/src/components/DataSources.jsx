@@ -2,7 +2,8 @@ const sources = [
   ['Road', 'OSRM calculates the road geometry. Travel times exclude current traffic.'],
   ['Sea', 'Searoute estimates a shipping path between ports. It does not track a vessel.'],
   ['Air', 'The line estimates a great-circle path between airports.'],
-  ['Risk', 'The Geo Engine checks nearby reports. Missing evidence leaves risk unassessed.'],
+  ['Risk', 'Nearby reports are scored with rules. Fixed corridor zones describe geography, not current incidents. Missing evidence leaves risk unassessed.'],
+  ['Routy', 'Rules handle route details. When configured, AI can select a read-only lookup or highlight evidence. Saving a shipment requires confirmation.'],
   ['Weather', 'Open-Meteo provides model forecasts. Coverage depends on travel time and location.']
 ];
 

@@ -690,47 +690,10 @@ class AuthController {
   async getIntelligencePreview(req, res) {
     try {
       const geoRiskService = require('../services/GeoRiskService');
-      let incidents = [];
-      try {
-        incidents = await geoRiskService.getLiveIncidents();
-      } catch (err) {
-        console.warn('Failed to fetch live incidents for preview:', err.message);
-      }
-
-      // If incidents is empty, provide nice static B2B fallback risk indicators
-      if (!incidents || incidents.length === 0) {
-        incidents = [
-          {
-            headline: 'Bab-el-Mandeb Strait — Transits Suspended After Tactical Drone Incidents',
-            location: 'Bab-el-Mandeb Strait',
-            severity: 'CRITICAL',
-            category: 'piracy',
-            publisher: 'RouteGuardian Maritime Intel',
-            published_at: new Date().toISOString()
-          },
-          {
-            headline: 'English Channel Corridor — High Visibility Winds & Heavy Storm Front Approaching',
-            location: 'English Channel',
-            severity: 'HIGH',
-            category: 'weather',
-            publisher: 'UK MetOffice',
-            published_at: new Date().toISOString()
-          },
-          {
-            headline: 'Singapore Port Corridor — Increased Cargo Transit Volumes Causing 12hr Queue Times',
-            location: 'Singapore Port',
-            severity: 'MEDIUM',
-            category: 'port_closure',
-            publisher: 'Singapore MPA',
-            published_at: new Date().toISOString()
-          }
-        ];
-      }
-
-      return res.json({
-        success: true,
-        incidents: incidents.slice(0, 3)
-      });
+      const {events,status,worker}=await geoRiskService.feed();
+      const incidents=events.slice(0,3).map(({headline,publisher,published_at,label,source_url})=>
+        ({headline,publisher,published_at,category:label,source_url}));
+      return res.set('Cache-Control','no-store').json({success:true,incidents,status,worker});
     } catch (err) {
       console.error('Preview error:', err.message);
       return res.status(500).json({ success: false, message: 'Failed to load intelligence preview' });

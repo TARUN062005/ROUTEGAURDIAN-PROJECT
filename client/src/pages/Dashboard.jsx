@@ -639,7 +639,8 @@ const Dashboard = () => {
             summary:      r.summary,
             distance:     r.distance,
             duration:     r.duration,
-            intelligence: r.intelligence,
+            intelligence: {riskScore:r.intelligence.riskScore,assessment:r.intelligence.assessment,
+              outlook:{traffic:r.intelligence.outlook?.traffic}},
           })),
         });
         if (res.data?.success) setAiRec(res.data.recommendation);
@@ -1261,7 +1262,7 @@ const Dashboard = () => {
                   {(intel?.loading && !parsedOriginalReport) ? (
                     <div className="flex items-center justify-center py-4 gap-2">
                       <div className="w-4 h-4 rounded-full border-2 border-t-transparent border-cyan-400 animate-spin" />
-                      <span className="text-xs text-slate-400 font-bold">{intel.statusText || 'Generating AI Report...'}</span>
+                      <span className="text-xs text-slate-400 font-bold">{intel.statusText || 'Checking route evidence…'}</span>
                     </div>
                   ) : (intel?.error && !parsedOriginalReport) ? (
                     <div className="p-3 rounded-xl border border-red-500/20 bg-red-500/5 text-xs text-red-300">
@@ -1366,7 +1367,7 @@ const Dashboard = () => {
                         </p>
                       </div>
 
-                      {/* Gemini Route Comparison Recommendations (aiRec) */}
+                      {/* Evidence-based comparison (aiRec) */}
                       {aiRecLoading ? (
                         <div className="flex items-center gap-2 py-2">
                           <div className="w-3.5 h-3.5 rounded-full border-2 border-t-transparent border-cyan-400 animate-spin" />
@@ -1376,7 +1377,7 @@ const Dashboard = () => {
                         <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-3.5 space-y-2 mt-1">
                           <div className="flex items-center gap-1.5">
                             <Bot size={11} style={{ color: 'var(--accent)' }} className="animate-pulse" />
-                            <span className="text-[9px] font-black uppercase text-cyan-400">AI Alternative Route Analysis</span>
+                            <span className="text-[9px] font-black uppercase text-cyan-400">Route comparison</span>
                           </div>
                           <div className="text-[10px] space-y-2 leading-relaxed">
                             <div>
@@ -1458,7 +1459,7 @@ const Dashboard = () => {
                               {news.headline}
                             </p>
                             <div className="grid grid-cols-2 gap-1.5 py-1 text-[9px] font-bold text-slate-400 border-t border-b border-slate-800/60 my-1">
-                              <div>Confidence: <span className="text-white font-extrabold">{news.confidence != null ? `${Math.round(news.confidence * 100)}%` : 'N/A'}</span></div>
+                              <div>Rule match: <span className="text-white font-extrabold">{news.confidence != null ? Number(news.confidence).toFixed(2) : 'N/A'}</span></div>
                               <div>Severity: <span className="text-white font-extrabold">{news.intensity != null ? `${Math.round(news.intensity * 100)}%` : 'N/A'}</span></div>
                             </div>
                             <div className="flex justify-between items-center mt-1 text-[9px]">
@@ -1745,8 +1746,8 @@ const Dashboard = () => {
                     </div>
                     {activeNewsModal.confidence != null && (
                       <div>
-                        <p className="font-semibold text-[10px] uppercase tracking-wider text-slate-500">ML Confidence</p>
-                        <p className="font-bold mt-0.5 text-slate-200">{(activeNewsModal.confidence * 100).toFixed(0)}%</p>
+                        <p className="font-semibold text-[10px] uppercase tracking-wider text-slate-500">Rule match score</p>
+                        <p className="font-bold mt-0.5 text-slate-200">{Number(activeNewsModal.confidence).toFixed(2)} / 1</p>
                       </div>
                     )}
                     {activeNewsModal.intensity != null && (
