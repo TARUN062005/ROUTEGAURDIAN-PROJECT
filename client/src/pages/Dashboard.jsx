@@ -1,3 +1,4 @@
+import {mapModeName} from '../lib/modeLabel';
 import { routeColors, routeLabel } from '../lib/routeOptions';
 import DataSources from '../components/DataSources';
 import RouteDesk from '../components/RouteDesk';
@@ -65,15 +66,6 @@ const formatScore = (val) => {
     return Math.round(num * 100);
   }
   return Math.round(num);
-};
-
-const mapModeName = (m) => {
-  if (!m) return 'Unknown';
-  const l = m.toLowerCase();
-  if (l === 'sea' || l === 'ship') return 'Sea';
-  if (l === 'air') return 'Air';
-  if (l === 'road' || l === 'truck') return 'Road';
-  return m;
 };
 
 const ACCENT = 'var(--accent)';
