@@ -74,7 +74,7 @@ class SeaRouteProvider {
     }
 
     const labels = ['Maritime corridor 1', 'Maritime corridor 2', 'Maritime corridor 3'];
-    const types = ['Optimal', 'Balanced', 'Alternative'];
+    const types = ['Fastest estimate', 'Balanced', 'Alternative'];
     const speedKmh = this.speedKnots * 1.852;
 
     const routes = features.slice(0, this.maxRoutes).map((feature, idx) => {
@@ -87,7 +87,7 @@ class SeaRouteProvider {
       return {
         coords,
         distKm,
-        durationH,
+        durationH, assumedSpeedKnots:this.speedKnots,
         label: labels[idx] || `Searoute ${idx + 1}`,
         type: types[idx] || 'Alternative',
       };

@@ -25,7 +25,7 @@ test('traffic distinguishes unavailable, partial data and confirmed closure samp
   delete process.env.TOMTOM_API_KEY;
   assert.equal((await traffic.sample(path,'truck')).score,null);
   process.env.TOMTOM_API_KEY='test';
-  t.mock.method(client,'get',async(url,{params})=>({data:params.point.startsWith('2.')?{}:{
+  t.mock.method(client,'get',async(url,{params})=>({data:Math.abs(parseFloat(params.point)-2)<0.05?{}:{
     flowSegmentData:{currentSpeed:0,freeFlowSpeed:30,roadClosure:true}}}));
   const result=await traffic.sample(path,'truck');
   assert.equal(result.status,'PARTIAL');

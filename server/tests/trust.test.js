@@ -42,3 +42,12 @@ test('lease fences two workers, recovers restart and rejects stale writes',async
  await assert.rejects(jobs.write(db,'id',tokens[0],{status:'completed'}));
  await assert.rejects(jobs.write({updateMany:async()=>{throw Error('offline')}},'id','t',{}));
 });
+
+test('geometry reduction and distance-weighted traffic',()=>{
+ const {simplify,at}=require('../services/geometry');
+ const path=Array.from({length:6000},(_,i)=>[i/1000,0]);
+ const {points,toleranceM}=simplify(path);
+ assert.ok(points.length<=5000 && toleranceM>0);
+ assert.deepEqual([points[0],points.at(-1)],[path[0],path.at(-1)]);
+ assert.equal(at([[0,0],[0.01,0],[10,0]],.5)[0],5);
+});

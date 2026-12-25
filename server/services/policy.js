@@ -23,7 +23,7 @@ function snapshot(job,intel) {
  const geo=score==null?'unavailable':intel.provenance?.degraded?'partial':'ok';
  const coverage={geography:geo, weather:weather?.coverage===1?'ok':weather?.coverage?'partial':'unavailable',
     traffic:mode!=='road'?'not_applicable':traffic?.status==='AVAILABLE'?'ok':traffic?.samples?.length?'partial':'unavailable'};
- return {...intel.assessment,...schema.parse({assessmentId:job.id,routeId:hash(job.originalCoords||job.routeCoords||null),
+ return {...intel.assessment,toleranceM:job.toleranceM||0,...schema.parse({assessmentId:job.id,routeId:job.originalHash||hash(job.routeCoords||null),
    mode,departureAt:job.departureAt??null,assessedAt:new Date().toISOString(),riskIndex:score,severity:severity(score),
    coverage,observedAt:{geography:intel.analyzedAt??null,traffic:traffic?.checkedAt??null,weather:weather?.providers?.[0]?.checkedAt??null},
    dominantFactor:score==null?null:weather?.coverage===1&&weather.exposure*100>score?'weather':'geography',policyVersion:VERSION})};

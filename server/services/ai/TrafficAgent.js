@@ -5,7 +5,7 @@ exports.sample=async(path,mode)=>{
   const key=process.env.TOMTOM_API_KEY;
   if(!key || !path?.length) return exports.analyze();
   const results=await Promise.all([0.2,0.5,0.8].map(fraction=>{
-    const [lon,lat]=path[Math.round((path.length-1)*fraction)];
+    const [lon,lat]=require('../geometry').at(path,fraction);
     const point=lat.toFixed(4)+','+lon.toFixed(4);
     return lookup('TomTom',point,180000,async()=>{
       const response=await client.get('https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/10/json',

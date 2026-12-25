@@ -98,7 +98,7 @@ class RiskJobService {
     const geoRiskService = require('./GeoRiskService');
     const { origin, destination, mode, routeCoords, distance, duration } = job;
     const { outlook, assess } = require('./intelligence/assessment');
-    const plan = outlook(routeCoords, duration, mode);
+    const plan = outlook(routeCoords, duration, mode, Date.parse(job.departureAt));
     const mlStart = Date.now();
     const analysis = geoRiskService.analyzeRoute(origin, destination, mode || 'road', 150, 0.2, routeCoords)
       .then(result => ({ result, elapsed: Date.now() - mlStart }), error => ({ error }));

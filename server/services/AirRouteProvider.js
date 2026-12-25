@@ -69,9 +69,9 @@ class AirRouteProvider {
 
     return {
       routes: [
-        { coords: p0, distKm: d0, durationH: d0 / this.speedKmh, label: 'Direct Airway', type: 'Optimal' },
-        { coords: p1, distKm: d1, durationH: d1 / this.speedKmh, label: 'Alternate Airway 1', type: 'Balanced' },
-        { coords: p2, distKm: d2, durationH: d2 / this.speedKmh, label: 'Alternate Airway 2', type: 'Alternative' },
+        { coords: p0, distKm: d0, durationH: d0 / this.speedKmh, assumedSpeedKmh:this.speedKmh, label: 'Estimated air corridor', type: 'Fastest estimate' },
+        { coords: p1, distKm: d1, durationH: d1 / this.speedKmh, assumedSpeedKmh:this.speedKmh, label: 'Estimated air corridor 1', type: 'Balanced' },
+        { coords: p2, distKm: d2, durationH: d2 / this.speedKmh, assumedSpeedKmh:this.speedKmh, label: 'Estimated air corridor 2', type: 'Alternative' },
       ],
       originAirport,
       destAirport,

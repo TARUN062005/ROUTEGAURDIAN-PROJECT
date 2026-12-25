@@ -22,6 +22,7 @@ export default function Outlook({intel,setTrack}) {
   };
   return <section className="rounded-xl bg-slate-900 p-3 text-xs text-slate-300 space-y-2">
     <strong className="text-cyan-300">Route outlook · {w?.confidence || 'Unavailable'}</strong>
+    {intel.assessment?.departureAt && <p>Forecast departure: {intel.assessment.departureAt} (UTC)</p>}
     <p title={intel.assessment?.method}>Combined exposure {pct(intel.assessment?.exposure)} · Forecast coverage {pct(w?.coverage)}</p>
     {w && <>
       <p>Warning share {pct(w.exposure)} · Depart 24h later {pct(w.laterExposure)}</p>

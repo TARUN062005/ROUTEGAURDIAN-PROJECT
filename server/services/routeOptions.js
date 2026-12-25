@@ -9,7 +9,7 @@ function fastest(routes) {
     if(seen.has(signature)) continue;
     seen.add(signature);
     const id=choices.length;
-    choices.push({...route,id,type:id?'Alternative '+id:'Optimal',optimal:id===0});
+    choices.push({...route,id,type:id?'Alternative '+id:'Fastest estimate',optimal:id===0});
     if(choices.length===3) break;
   }
   return choices;

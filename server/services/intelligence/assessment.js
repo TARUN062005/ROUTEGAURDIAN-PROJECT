@@ -1,10 +1,10 @@
 const { forecast, segments } = require('./forecast');
 const { maritime } = require('./maritime');
 
-async function outlook(path, seconds, mode) {
+async function outlook(path, seconds, mode, departure) {
   try { segments(path, seconds); } catch { return null; }
   const [weather, marine, traffic] = await Promise.all([
-    forecast(path, seconds, mode).catch(() => null),
+    forecast(path, seconds, mode, departure).catch(() => null),
     ['ship','sea'].includes(mode) ? maritime(path).catch(() => null) : null,
     require('../ai/TrafficAgent').sample(path,mode).catch(()=>null)
   ]);

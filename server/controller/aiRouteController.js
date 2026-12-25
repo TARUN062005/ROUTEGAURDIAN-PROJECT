@@ -1375,7 +1375,17 @@ exports.analyzeRisk = async (req, res) => {
   const requestStart = Date.now();
   try {
 
-    const { origin, destination, mode, routeCoords, distance, duration } = req.body;
+    const {origin,destination,mode,distance,duration}=req.body;
+    const {z}=require('zod');
+    const parsed=z.object({
+      routeCoords:z.array(z.tuple([z.number().min(-180).max(180),z.number().min(-90).max(90)])).min(2).max(200000).nullish(),
+      departureAt:z.string().datetime({offset:true}).optional(),
+      distance:z.number().nonnegative().optional(),duration:z.number().positive().optional()
+    }).safeParse(req.body);
+    if(!parsed.success)return res.status(400).json({error:'Invalid geometry, duration or departure'});
+    const {points:routeCoords,toleranceM}=require('../services/geometry').simplify(parsed.data.routeCoords||[]);
+    const options={toleranceM,originalHash:require('../services/policy').hash(parsed.data.routeCoords||[])};
+    if(parsed.data.departureAt)options.departureAt=new Date(parsed.data.departureAt).toISOString();
     if (![origin, destination].every(v => typeof v === 'string' && v.trim().length >= 2 && v.length <= 200) ||
         (mode != null && !['ship','sea','air','truck','road','driving','car'].includes(mode)) ||
         (routeCoords != null && !require('../services/GraphRoutingEngine').valid(routeCoords))) {
@@ -1386,7 +1396,7 @@ exports.analyzeRisk = async (req, res) => {
 
 
     const RiskJobService = require('../services/RiskJobService');
-    const jobResult = await RiskJobService.createJob(origin, destination, mode, routeCoords, distance, duration, req.user.id);
+    const jobResult = await RiskJobService.createJob(origin, destination, mode, routeCoords, distance, duration, req.user.id,options);
     
     // Return compatible response format for both hook polling and RouteMap direct usage
     return res.json({

@@ -544,7 +544,7 @@ export const RouteMap = ({
   simResetToken = 0,
   aiRecommendation = null,
   resetSignal = null,
-  suppliedRoutes = null,
+  departureAt, suppliedRoutes = null,
   replayingShipment = null,
   setReplayingShipment = null,
   centerMapTo = null,
@@ -704,7 +704,7 @@ export const RouteMap = ({
                 origin: start.display_name,
                 destination: end.display_name,
                 mode: freightMode,
-                routeCoords: route.geometry.coordinates,
+                departureAt, routeCoords: route.geometry.coordinates,
                 distance: route.distance,
                 duration: route.duration,
               });
@@ -805,7 +805,7 @@ export const RouteMap = ({
     } finally {
       if(!signal.aborted) setLoading(false);
     }
-  }, [freightMode, replayingShipment, suppliedRoutes]);
+  }, [freightMode, replayingShipment, suppliedRoutes, departureAt]);
 
   useEffect(() => {
     if (replayingShipment) {

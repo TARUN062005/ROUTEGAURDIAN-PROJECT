@@ -204,6 +204,7 @@ const Dashboard = () => {
 
   const [selectedSource, setSelectedSource]     = useState(null);
   const [selectedDest, setSelectedDest]         = useState(null);
+  const [departure,setDeparture] = useState('');
   const [freightMode, setFreightMode]           = useState('ship');
   const [allRoutes, setAllRoutes]               = useState([]);
   const [activeRouteIndex, setActiveRouteIndex] = useState(0);
@@ -855,7 +856,8 @@ const Dashboard = () => {
                               {routeLabel(idx,!!replayingShipment)}
           
                             </p>
-                            {freightMode==='air' && !replayingShipment && <span className="text-xs text-slate-300">Modeled flight path</span>}
+                            {freightMode==='air' && !replayingShipment && <span className="text-xs text-slate-300">Estimated air corridor - 900 km/h assumed</span>}
+                            {freightMode==='ship' && !replayingShipment && <span className="text-xs text-slate-300">Sea estimate - 14 knots assumed</span>}
                             <div className="flex items-baseline gap-2">
                               {freightMode === 'ship' ? (
                                 <>
@@ -1558,6 +1560,10 @@ const Dashboard = () => {
 
                 {/* Route inputs */}
                 <div className="px-4 py-3 flex-shrink-0" style={{ borderBottom: `1px solid ${SURFACE_BORDER}` }}>
+                  <label className="block p-3 text-sm">Planned departure (local time, optional)
+                    <input className="block w-full rounded bg-slate-800 p-2" type="datetime-local" value={departure}
+                      onChange={event=>setDeparture(event.target.value)} />
+                  </label>
                   <ShipmentCreationFlow key={freightMode}
                     freightMode={freightMode}
                     onLocationSelect={(src, dest) => {
@@ -1604,7 +1610,7 @@ const Dashboard = () => {
               <button className="rg-action" onClick={() => setShowRouty(true)}>Ask Routy</button>}
           </div>
         )}
-        <RouteMap suppliedRoutes={chatPlan && chatPlan.source===selectedSource && chatPlan.destination===selectedDest &&
+        <RouteMap departureAt={departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : undefined} suppliedRoutes={chatPlan && chatPlan.source===selectedSource && chatPlan.destination===selectedDest &&
           chatPlan.vehicle===vehicleMode ? chatPlan.routes : null} recentRoutes={!selectedSource && !replayingShipment ? savedRoutes : null} onLoadRecent={handleLoadSavedRoute} track={track} summaryVisible={!summaryHidden && !showRiskPanel && !showRouty && !isMissionControlOpen} showRiskPanel={showRiskPanel} setShowRiskPanel={setShowRiskPanel}
           selectedSource={selectedSource}
           selectedDestination={selectedDest}
