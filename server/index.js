@@ -632,6 +632,7 @@ const startServer = async () => {
       await initializeServices();
       if (process.env.SEED_ADMIN_ON_START === 'true') await seedAdmin();
     }
+    require("./services/RiskJobService").startCleanupSchedule();
     const port = process.env.PORT || 5000;
     const host = process.env.HOST || '0.0.0.0';
 

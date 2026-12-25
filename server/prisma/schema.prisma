@@ -535,6 +535,13 @@ model ChatState {
 }
 
 model RiskJob {
+  inputs Json?
+  jobKey String?
+  attempts Int @default(0)
+  leaseToken String?
+  leaseUntil DateTime?
+  @@index([ownerId, jobKey, createdAt])
+  @@index([status, leaseUntil])
   ownerId String? @db.ObjectId
   id          String   @id @default(auto()) @map("_id") @db.ObjectId
   jobId       String   @unique

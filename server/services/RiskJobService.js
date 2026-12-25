@@ -8,194 +8,79 @@
  * - Structured lifecycle logging (Phase 7)
  */
 
-const GeoRiskService = require('./GeoRiskService');
+
 
 class RiskJobService {
-  constructor() {
-    // L1 in-memory cache for hot reads (avoids DB round-trip on every poll)
-    this.jobCache = new Map();
-    this._cleanupInterval = null;
-  }
-
-  // ─── Prisma Access ────────────────────────────────────────────────────
-
-  _getPrisma() {
-    try {
-      const { prisma } = require('../utils/dbConnector');
-      return prisma;
-    } catch (e) {
-      console.warn('[RiskJobService] Prisma unavailable, using in-memory only');
-      return null;
-    }
-  }
-
-  // ─── Job CRUD (Persistent + In-Memory L1 Cache) ──────────────────────
-
-  remember(job) {
-    if (this.jobCache.size >= 512 && !this.jobCache.has(job.id)) {
-      const completed = [...this.jobCache.values()].find(item => item.status !== 'processing');
-      if (completed) this.jobCache.delete(completed.id);
-    }
-    this.jobCache.set(job.id, job);
-  }
-
-  async saveJob(job) {
-    const updatedJob = { ...job, updatedAt: new Date() };
-    
-    // L1: Always update in-memory cache
-    this.remember(updatedJob);
-    
-    // L2: Persist to database
-    const prisma = this._getPrisma();
-    if (prisma) {
-      try {
-        await prisma.riskJob.upsert({
-          where: { jobId: job.id },
-          create: {
-            jobId: job.id,
-            ownerId: job.ownerId,
-            status: job.status,
-            origin: job.origin,
-            destination: job.destination,
-            mode: job.mode || null,
-            distance: job.distance || null,
-            progress: job.progress || null,
-            result: job.result || null,
-            error: job.error || null,
-          },
-          update: {
-            status: job.status,
-            progress: job.progress || null,
-            result: job.result || null,
-            error: job.error || null,
-          },
-        });
-      } catch (e) {
-        console.warn(`[RiskJobService] DB save failed for ${job.id}: ${e.message}`);
-      }
-    }
-  }
+  _getPrisma(){return require('../utils/dbConnector').prisma;}
 
   async getJob(jobId) {
-    // L1: Check in-memory cache first
-    const cached = this.jobCache.get(jobId);
-    if (cached) return cached;
-    
-    // L2: Check database
-    const prisma = this._getPrisma();
-    if (prisma) {
-      try {
-        const dbJob = await prisma.riskJob.findUnique({
-          where: { jobId },
-        });
-        if (dbJob) {
-          const job = {
-            id: dbJob.jobId, ownerId: dbJob.ownerId,
-            status: dbJob.status,
-            origin: dbJob.origin,
-            destination: dbJob.destination,
-            mode: dbJob.mode,
-            distance: dbJob.distance,
-            progress: dbJob.progress,
-            result: dbJob.result,
-            error: dbJob.error,
-            createdAt: dbJob.createdAt,
-            updatedAt: dbJob.updatedAt,
-          };
-          // Warm L1 cache
-          this.remember(job);
-          return job;
-        }
-      } catch (e) {
-        console.warn(`[RiskJobService] DB read failed for ${jobId}: ${e.message}`);
-      }
-    }
-    
-    return null;
+    const row=await this._getPrisma().riskJob.findUnique({where:{jobId}});
+    return row && {...row,...row.inputs,id:row.jobId};
   }
 
-  // ─── Cache Helpers ────────────────────────────────────────────────────
-
-  createJob(...args) {
-    return require('./routy/gateway').shared('riskJob', args, 0, ()=>this.startJob(...args));
+  async createJob(origin,destination,mode,routeCoords,distance,duration,ownerId,options={}) {
+    const db=this._getPrisma().riskJob;
+    const {hash,VERSION}=require('./policy');
+    const jobKey=hash([origin,destination,routeCoords,mode,distance,duration,options,VERSION]);
+    const prior=await db.findFirst({where:{ownerId,jobKey,status:{in:['processing','completed']},
+      createdAt:{gt:new Date(Date.now()-60000)}},orderBy:{createdAt:'desc'}});
+    if(prior)return {status:prior.status,jobId:prior.jobId,result:prior.result};
+    const jobId=require('node:crypto').randomUUID();
+    const inputs={routeCoords,duration,...options,departureAt:options.departureAt||new Date().toISOString()};
+    await db.create({data:{jobId,ownerId,origin,destination,mode,distance,jobKey,inputs,
+      leaseUntil:new Date(0),attempts:0,progress:{weather:'pending',zones:'pending',alerts:'pending',riskScore:'pending'}}});
+    this.dispatch(jobId);
+    return {status:'processing',jobId};
   }
 
-  async startJob(origin, destination, mode, routeCoords, distance, duration, ownerId) {
-    if(ownerId) {
-      const key = JSON.stringify([origin,destination,mode,routeCoords,distance,duration]);
-      for (const job of this.jobCache.values()) {
-        if(job.ownerId===ownerId && job.status==='processing' && Date.now()-Number(new Date(job.createdAt))<60000 &&
-          JSON.stringify([job.origin,job.destination,job.mode,job.routeCoords,job.distance,job.duration])===key)
-          return {status:job.status,jobId:job.id};
-      }
-    }
-    if (!ownerId) throw new Error('Authenticated owner required');
-    if (this.jobCache.size >= 512 && [...this.jobCache.values()].every(j => j.status === 'processing')) {
-      throw new Error('Risk queue full');
-    }
-    const jobId = require('node:crypto').randomUUID();
-    const job = {
-      id: jobId, ownerId,
-      status: 'processing',
-      origin,
-      destination,
-      mode,
-      routeCoords,
-      distance,
-      duration,
-      progress: {
-        weather: 'pending',
-        zones: 'pending',
-        alerts: 'pending',
-        riskScore: 'pending',
-      },
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      result: null
-    };
-    
-    await this.saveJob(job);
-    
-
-    
-    // Start background processing (multi-level pipeline)
-    this.processJob(jobId);
-    
-    return { status: 'processing', jobId };
+  dispatch(jobId){
+    this.processJob(jobId).catch(()=>console.error('Risk job persistence unavailable'));
   }
 
-  // ─── Multi-Level Intelligence Pipeline (Phase 4) ──────────────────────
-  
+  async claim(db,jobId){
+    const leaseToken=require('node:crypto').randomUUID();
+    const result=await db.updateMany({
+      where:{jobId,status:'processing',leaseUntil:{lte:new Date()},attempts:{lt:3}},
+      data:{leaseToken,leaseUntil:new Date(Date.now()+90000),attempts:{increment:1}}
+    });
+    return result.count===1?leaseToken:null;
+  }
+
+  async write(db,jobId,leaseToken,data){
+    const result=await db.updateMany({where:{jobId,status:'processing',leaseToken},data});
+    if(result.count!==1)throw Error('Lease lost');
+  }
+
+  async saveJob(job){
+    return this.write(this._getPrisma().riskJob,job.id,job.leaseToken,{
+      status:job.status,progress:job.progress,result:job.result,error:job.error});
+  }
+
+  async recover(){
+    const db=this._getPrisma().riskJob;
+    const where={status:'processing',leaseUntil:{lte:new Date()}};
+    await db.updateMany({where:{...where,attempts:{gte:3}},data:{status:'failed',error:'Lease retry limit reached'}});
+    const rows=await db.findMany({where:{...where,attempts:{lt:3}},take:8,select:{jobId:true}});
+    rows.forEach(row=>this.dispatch(row.jobId));
+  }
+
   async processJob(jobId) {
-    const job = await this.getJob(jobId);
-    if (!job) return;
-    
-    const pipelineStart = Date.now();
-
-    
+    const db=this._getPrisma().riskJob;
+    const token=await this.claim(db,jobId);
+    if(!token)return;
+    const job=await this.getJob(jobId);
+    if(!job || job.leaseToken!==token)return;
+    const heartbeat=setInterval(()=>this.write(db,jobId,token,{leaseUntil:new Date(Date.now()+90000)})
+      .catch(()=>clearInterval(heartbeat)),25000);
     try {
-      const result = await this.runMultiLevelPipeline(job);
-      
-      job.status = 'completed';
-      result.assessment = require('./policy').snapshot(job,result);
-      result.severity = result.assessment.severity;
-      job.result = result;
-      job.completedAt = new Date();
-      job.progress.riskScore = result.riskEngineStatus === 'COMPLETED' ? 'completed' : 'failed';
-      await this.saveJob(job);
-      
-
-      
-      const duration = Date.now() - pipelineStart;
-      console.log(`[RISK JOB COMPLETED] jobId=${jobId} duration=${duration}ms riskScore=${result.riskScore} safetyScore=${result.safetyScore} alertsCount=${result.alertsCount} riskLevel=${result.riskLevel}`);
-      
-    } catch (error) {
-      const duration = Date.now() - pipelineStart;
-      console.error(`[RISK JOB FAILED] jobId=${jobId} duration=${duration}ms reason=${error.message}`);
-      job.status = 'failed';
-      job.error = error.message;
-      await this.saveJob(job);
-    }
+      const result=await this.runMultiLevelPipeline(job);
+      result.assessment=require('./policy').snapshot(job,result);
+      result.severity=result.assessment.severity;
+      job.progress.riskScore=result.riskEngineStatus==='COMPLETED'?'completed':'failed';
+      await this.write(db,jobId,token,{status:'completed',progress:job.progress,result});
+    } catch {
+      await this.write(db,jobId,token,{status:'failed',error:'Assessment or persistence failure',result:null});
+    } finally {clearInterval(heartbeat);}
   }
 
   /**
@@ -607,25 +492,14 @@ class RiskJobService {
       console.warn(`[RISK JOB CLEANUP] Failed: ${e.message}`);
     }
     
-    // Also clean L1 cache
-    const now = Date.now();
-    for (const [id, job] of this.jobCache) {
-      const age = now - new Date(job.createdAt).getTime();
-      if (age > 24 * 60 * 60 * 1000) {
-        this.jobCache.delete(id);
-      }
-    }
   }
 
-  startCleanupSchedule() {
-    // Run cleanup every hour
-    this._cleanupInterval = setInterval(() => this.cleanupOldJobs(), 60 * 60 * 1000);
-    // Run once on startup (deferred)
-    setTimeout(() => this.cleanupOldJobs(), 30000);
+  startCleanupSchedule(){
+    const recover=()=>this.recover().catch(()=>console.error('Risk job recovery unavailable'));
+    setInterval(()=>this.cleanupOldJobs(),3600000).unref();
+    setInterval(recover,30000).unref();
+    recover();
   }
 }
 
-const instance = new RiskJobService();
-instance.startCleanupSchedule();
-
-module.exports = instance;
+module.exports=new RiskJobService();

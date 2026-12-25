@@ -27,3 +27,18 @@ test('concurrent saves, separate intent, forged evidence and foreign job',async(
  assert.equal(rows.size,2);
  await assert.rejects(save(db,'a',intent,{ownerId:'b',status:'completed',result:{}}));
 });
+
+test('lease fences two workers, recovers restart and rejects stale writes',async()=>{
+ const jobs=require('../services/RiskJobService');
+ let row={jobId:'id',status:'processing',leaseUntil:new Date(0),attempts:0};
+ const db={updateMany:async({where,data})=>{
+   if(where.leaseUntil && row.leaseUntil>where.leaseUntil.lte || where.leaseToken && row.leaseToken!==where.leaseToken)return {count:0};
+   row={...row,...data,attempts:row.attempts+1};return {count:1}
+ }};
+ const tokens=(await Promise.all([jobs.claim(db,'id'),jobs.claim(db,'id')])).filter(Boolean);
+ assert.equal(tokens.length,1);
+ row.leaseUntil=new Date(0);
+ assert.ok(await jobs.claim(db,'id'));
+ await assert.rejects(jobs.write(db,'id',tokens[0],{status:'completed'}));
+ await assert.rejects(jobs.write({updateMany:async()=>{throw Error('offline')}},'id','t',{}));
+});
