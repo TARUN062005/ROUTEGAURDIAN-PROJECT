@@ -62,7 +62,7 @@ export default function LandingPage(){
  <div className="hero-actions"><Link className="primary" to="/auth">Open dashboard <ArrowRight size={17}/></Link>
  <a href="#reports">Explore reports</a></div>
  <div className="passage-key"><span>Road</span>Truck routes <span>Sea</span>Shipping lanes <span>Air</span>Air corridors</div>
- <p className="sample-note">Sample passages · Mumbai to Singapore, Chennai to Dubai and Rotterdam to Singapore. Risk markers and rotation speed are illustrative.</p>
+ <p className="sample-note">Explore sample freight connections worldwide. Routes, risk markers and speed are illustrative.</p>
  </div><Chart/></section>
  <section id="reports"><h2>Incident reports</h2>
  {fetchingIncidents?<p role="status">Checking reports...</p>:<FeedStatus feed={feed}/>}

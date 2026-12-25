@@ -1,19 +1,67 @@
 import {Canvas,useLoader,useFrame,useThree} from '@react-three/fiber';
 import {useRef,useMemo,useEffect,useState} from 'react';
-import {TextureLoader,BackSide,MathUtils,Vector3,Quaternion,AdditiveBlending} from 'three';
+import {TubeGeometry,TextureLoader,BackSide,MathUtils,Vector3,Quaternion,AdditiveBlending} from 'three';
 import {Move,Pause,Play} from 'lucide-react';
 import {useReducedMotion} from 'framer-motion';
-import {passages,risks,point,passageCurve,vertexShader,fragmentShader,haloShader} from './globeScene';
+import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
+import {network,rotatingLinks,risks,point,PassageCurve,vertexShader,fragmentShader,haloShader} from './globeScene';
 
 const limit=MathUtils.degToRad(80);
 const clamp=x=>MathUtils.clamp(x,-limit,limit);
 const up=new Vector3(0,0,1);
 const pins=risks.map(([,coords])=>point(coords).multiplyScalar(1.013));
-const routes=passages.map(passageCurve);
+const routes=rotatingLinks.map(pair=>new PassageCurve(pair));
+const lanes=network.map(pair=>new PassageCurve(pair));
+const positions=Float32Array.from(lanes.flatMap(route=>[...route.start.toArray(),...route.end.toArray()]),v=>v*1.003);
+
+function Beacon({moving=false}){
+  return <shaderMaterial transparent depthWrite={false}
+    vertexShader={`
+      void main(){
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        gl_PointSize=${moving?'14.':'18.'};
+      }
+    `}
+    fragmentShader={`
+      void main(){
+        float r=length(gl_PointCoord-.5)*2.;
+        float core=1.-smoothstep(.12,.27,r);
+        float glow=pow(max(0.,1.-r),3.);
+        gl_FragColor=vec4(mix(vec3(.08,.63,1.),vec3(1.),core),min(1.,core+glow));
+      }
+    `}/>;
+}
+
+function FreightNetwork(){
+  const particles=useRef();
+  const geometry=useMemo(()=>mergeGeometries(lanes.map(curve=>new TubeGeometry(curve,56,.00165,4,false))),[]);
+  const phase=useRef(0);
+  const track=useMemo(()=>new Float32Array(lanes.length*3),[]);
+  const sample=useMemo(()=>new Vector3(),[]);
+  useFrame((_,dt)=>{
+    phase.current+=Math.min(dt,.05);
+    lanes.forEach((curve,i)=>{
+      const t=(phase.current/(2+curve.angle*2)+i*.618)%1;
+      curve.getPoint(t,sample).toArray(track,3*i);
+    });
+    particles.current.needsUpdate=true;
+  });
+  return <>
+    <mesh geometry={geometry}><meshBasicMaterial color="#62cfff" transparent opacity={.68} depthWrite={false} side={BackSide}/></mesh>
+    <points>
+      <bufferGeometry><bufferAttribute attach="attributes-position" args={[positions,3]}/></bufferGeometry>
+      <Beacon/>
+    </points>
+    <points frustumCulled={false}>
+      <bufferGeometry><bufferAttribute ref={particles} attach="attributes-position" args={[track,3]}/></bufferGeometry>
+      <Beacon moving/>
+    </points>
+  </>;
+}
 
 function Signal({curve}){
   const pulse=useRef(),wave=useRef(),delay=useRef(null);
-  const start=curve.v0,end=curve.v3;
+  const start=curve.start,end=curve.end;
   const direction=useMemo(()=>new Quaternion().setFromUnitVectors(up,end.clone().normalize()),[end]);
   useFrame(({clock})=>{
     const time=clock.elapsedTime;
@@ -64,7 +112,7 @@ function World({motion,markers,running,register}){
     let id;
     function schedule(){
       id=setTimeout(()=>{
-        setExtra(last=>3+(last-3+1+Math.floor(Math.random()*(routes.length-4)))%(routes.length-3));
+        setExtra(last=>(last+1+Math.floor(Math.random()*(routes.length-1)))%routes.length);
         schedule();
       },3000+Math.random()*2000);
     }
@@ -89,7 +137,8 @@ function World({motion,markers,running,register}){
   return <group ref={earth}>
     <mesh><sphereGeometry args={[1,160,96]}/><shaderMaterial uniforms={uniforms} vertexShader={vertexShader} fragmentShader={fragmentShader}/></mesh>
     <mesh><sphereGeometry args={[1.065,128,80]}/><shaderMaterial transparent depthWrite={false} side={BackSide} vertexShader={vertexShader} fragmentShader={haloShader}/></mesh>
-    {[0,1,2,extra].map(i=><Signal key={i} curve={routes[i]}/>)}
+    <FreightNetwork/>
+    <Signal key={extra} curve={routes[extra]}/>
   </group>;
 }
 

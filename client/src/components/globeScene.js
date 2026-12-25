@@ -1,4 +1,4 @@
-import {Vector3, CubicBezierCurve3, MathUtils} from 'three';
+import {Vector3, Curve, MathUtils} from 'three';
 
 // Illustrative terminals only. These positions never enter routing or assessments.
 export const hubs = {
@@ -7,12 +7,28 @@ export const hubs = {
   Durban:[31,-29.9], Busan:[129.05,35.1], Sydney:[151.2,-33.9],
   Santos:[-46.3,-23.96], Panama:[-79.56,8.95], Oakland:[-122.3,37.8],
   Tokyo:[139.8,35.5], Vancouver:[-123.1,49.3], Tangier:[-5.5,35.9],
+  Newark:[-74.15,40.68], Houston:[-95.28,29.73], Callao:[-77.15,-12.05],
+  Valparaiso:[-71.62,-33.04], BuenosAires:[-58.37,-34.58], Lagos:[3.37,6.44],
+  Mombasa:[39.66,-4.06], CapeTown:[18.43,-33.91], Fremantle:[115.74,-32.05],
+  Auckland:[174.77,-36.84], Honolulu:[-157.87,21.31], Hamburg:[9.93,53.53],
+  Colombo:[79.85,6.94], Manila:[120.96,14.59], Montreal:[-73.54,45.55],
 };
-export const passages = [
-  ['Mumbai','Singapore'],['Chennai','Dubai'],['Rotterdam','Singapore'],
-  ['Shanghai','Rotterdam'],['Tokyo','Vancouver'],['Santos','Panama'],
-  ['Oakland','Panama'],['Dubai','Durban'],['Busan','Sydney'],
-  ['Singapore','Shanghai'],['Tangier','Santos'],['Oakland','Tokyo'],
+export const network = [
+  ['Mumbai','Singapore'],['Chennai','Dubai'],['Rotterdam','Shanghai'],
+  ['Tokyo','Vancouver'],['Santos','Lagos'],['Oakland','Panama'],
+  ['Dubai','Mombasa'],['Busan','Sydney'],['Singapore','Shanghai'],
+  ['Newark','Rotterdam'],['Houston','Newark'],['Panama','Callao'],
+  ['Panama','Tangier'],['Oakland','Newark'],['Houston','Santos'],
+  ['Valparaiso','BuenosAires'],['Tangier','Lagos'],['Durban','Fremantle'],
+  ['Sydney','Auckland'],['Honolulu','Oakland'],['Tokyo','Honolulu'],
+  ['Honolulu','Auckland'],['Sydney','Valparaiso'],['Hamburg','Dubai'],
+  ['Colombo','Fremantle'],['CapeTown','Santos'],['Callao','Valparaiso'],
+];
+export const rotatingLinks = [
+  ['Hamburg','Montreal'],['Oakland','Tokyo'],['CapeTown','Mombasa'],
+  ['Manila','Auckland'],['Tangier','Santos'],['Shanghai','Vancouver'],
+  ['Panama','Houston'],['Rotterdam','Singapore'],['BuenosAires','Santos'],
+  ['Lagos','Durban'],['Singapore','Sydney'],['Newark','Panama'],
 ];
 export const risks = [
   ['Strait of Malacca',[101,2.8],'#ffb341'],
@@ -24,12 +40,19 @@ export function point([lon,lat]){
   return new Vector3(Math.cos(x)*Math.cos(y),Math.sin(y),-Math.sin(x)*Math.cos(y));
 }
 
-export function passageCurve([from,to]){
-  const a=point(hubs[from]), b=point(hubs[to]);
-  const angle=a.angleTo(b);
-  const height=1+angle*.15+angle*angle*.13;
-  const control=t=>a.clone().lerp(b,t).normalize().multiplyScalar(height);
-  return new CubicBezierCurve3(a.clone().multiplyScalar(1.003),control(.32),control(.68),b.clone().multiplyScalar(1.003));
+// Follow the great circle, even on long transpacific links. Only the altitude varies.
+export class PassageCurve extends Curve {
+  constructor([from,to]){
+    super();
+    this.start=point(hubs[from]);
+    this.end=point(hubs[to]);
+    this.angle=this.start.angleTo(this.end);
+    this.axis=this.start.clone().cross(this.end).normalize();
+  }
+  getPoint(t,target=new Vector3()){
+    const lift=Math.min(.105,this.angle*.085)*4*t*(1-t);
+    return target.copy(this.start).applyAxisAngle(this.axis,this.angle*t).multiplyScalar(1.003+lift);
+  }
 }
 
 export const vertexShader=`
@@ -49,15 +72,20 @@ void main(){
   vec3 night=texture2D(lights,coord).rgb;
   vec3 coast=texture2D(land,coord).rgb;
   float terrain=smoothstep(.09,.42,coast.r);
-  vec3 color=mix(vec3(.024,.075,.14),vec3(.12,.205,.285),terrain);
-  color+=vec3(.15,.27,.37)*max(coast.r-.41,0.);
-  color+=night*vec3(.48,.61,.74);
-  float power=smoothstep(.19,.83,night.r);
-  color+=power*vec3(.92,.56,.18);
+  vec3 color=mix(vec3(.008,.022,.048),vec3(.032,.059,.097),terrain);
+  color+=night*vec3(.28,.32,.38);
+  color+=vec3(.07,.14,.19)*max(coast.r-.41,0.);
+  // Extract the warm light emission from the night map, preserving dark terrain.
+  vec3 broad=texture2D(lights,coord,2.2).rgb;
+  float glow=max(0.,broad.r-.64*broad.b-.025);
+  float city=max(0.,night.r-.58*night.b-.022);
+  color+=vec3(1.,.53,.19)*glow*.95;
+  color+=vec3(1.,.74,.39)*pow(city,.72)*1.85;
+  color+=smoothstep(.46,.94,night.r)*vec3(.26,.25,.36);
   vec2 g=coord*vec2(24.,12.);
   vec2 line=abs(fract(g-.5)-.5)/max(fwidth(g),vec2(.0001));
-  color+=vec3(.09,.15,.19)*(1.-smoothstep(.0,.85,min(line.x,line.y)))*facing;
-  color+=vec3(.05,.46,.68)*pow(1.-max(facing,0.),3.);
+  color+=vec3(.028,.048,.068)*(1.-smoothstep(.0,.85,min(line.x,line.y)))*facing;
+  color+=vec3(.09,.44,.74)*pow(1.-max(facing,0.),5.);
   gl_FragColor=vec4(color,1.);
 }`;
 export const haloShader=`
