@@ -861,7 +861,7 @@ const Dashboard = () => {
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-semibold text-white">
                               {routeLabel(idx,!!replayingShipment)}
-                              {!replayingShipment && idx===0 && <span className="ml-2 text-xs text-blue-300">Fastest estimate</span>}
+          
                             </p>
                             {freightMode==='air' && !replayingShipment && <span className="text-xs text-slate-300">Modeled flight path</span>}
                             <div className="flex items-baseline gap-2">

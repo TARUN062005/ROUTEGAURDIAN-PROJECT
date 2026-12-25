@@ -492,12 +492,12 @@ exports.agentChat = async (req, res) => {
         const riskAssessment=riskScore==null ? 'Geographic risk unassessed.' : 'Geographic risk '+riskScore+'/100.';
         const aiReport = {
             weatherImpact,
-            geopoliticalImpact: riskScore==null?'UNKNOWN':riskScore>=65?'HIGH':riskScore>=35?'MEDIUM':'LOW',
+            geopoliticalImpact: require('../services/policy').severity(riskScore),
             affectedRegions: weatherReports.map(w=>w.place?.split(',')[0]).filter(Boolean).slice(0,3),
             threats,
             alternativeModes: [],
-            recommendedAction: hasCriticalWeather||riskScore>=65?'Review alternatives':
-              hasCautionWeather||riskScore>=35?'Review alerts':'Review evidence',
+            recommendedAction: hasCriticalWeather||riskScore>60?'Review alternatives':
+              hasCautionWeather||riskScore>20?'Review alerts':'Review evidence',
             confidenceScore:null,
             riskAssessment,
             executiveSummary: riskAssessment+' Weather impact: '+weatherImpact.toLowerCase()+'.'

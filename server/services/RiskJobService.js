@@ -177,6 +177,8 @@ class RiskJobService {
       const result = await this.runMultiLevelPipeline(job);
       
       job.status = 'completed';
+      result.assessment = require('./policy').snapshot(job,result);
+      result.severity = result.assessment.severity;
       job.result = result;
       job.completedAt = new Date();
       job.progress.riskScore = result.riskEngineStatus === 'COMPLETED' ? 'completed' : 'failed';
@@ -465,14 +467,8 @@ class RiskJobService {
       const riskScore = modeResult?.risk_score != null ? Math.round(modeResult.risk_score * 100) : null;
       const safetyScore = modeResult?.safety_score != null ? Math.round(modeResult.safety_score * 100) : null;
       
-      const getRiskLevelLocal = (score) => {
-        if (score == null) return 'UNKNOWN';
-        if (score <= 20) return 'LOW';
-        if (score <= 40) return 'MODERATE';
-        if (score <= 60) return 'HIGH';
-        return 'CRITICAL';
-      };
-      const severity = getRiskLevelLocal(riskScore);
+      const severity = require('./policy').severity(riskScore);
+
       
       intelligence.riskScore = riskScore;
       intelligence.risk_score = riskScore;

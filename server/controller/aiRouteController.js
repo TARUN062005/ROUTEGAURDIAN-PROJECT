@@ -1167,7 +1167,7 @@ const calculateDirections = async (startLat, startLng, endLat, endLng, rawVehicl
     const intelligence = {};
     return {
       id: i,
-      type: i === 0 ? 'Optimal' : i === 1 ? 'Balanced' : 'Alternative',
+      type: i === 0 ? 'Fastest estimate' : i === 1 ? 'Balanced' : 'Alternative',
       geometryMethod: "osrm",
       geometry: route.geometry,
       distance: route.distance,
@@ -1350,15 +1350,7 @@ exports.searchLocation = async (req, res) => {
 
 // --- EXTENDED MISSION HANDLERS (TACTICAL COMMAND SUITE) ---
 
-function getRiskLevel(score) {
-  if (score == null) return 'UNKNOWN';
-  const parsed = parseFloat(score);
-  if (isNaN(parsed)) return 'UNKNOWN';
-  if (parsed <= 20) return 'LOW';
-  if (parsed <= 40) return 'MODERATE';
-  if (parsed <= 60) return 'HIGH';
-  return 'CRITICAL';
-}
+const getRiskLevel = require('../services/policy').severity;
 
 exports.optimizeRoute = async (req, res) => {
   try {
@@ -1756,24 +1748,7 @@ exports.resolveAirport = async (req, res) => {
   }
 };
 
-const getDeterministicRecommendation = routes => {
-  const complete=routes.every(r=>Number.isFinite(r.intelligence?.assessment?.exposure) && r.intelligence.assessment.exposure>=0 && r.intelligence.assessment.exposure<=1);
-  const scored=routes.map((r,index)=>({
-    index, duration:r.duration, distance:r.distance,
-    hazard:complete?r.intelligence.assessment.exposure*100:r.intelligence.riskScore,
-    closure:r.intelligence.outlook?.traffic?.samples?.some(p=>p.closed)===true
-  }));
-  const best=scored.sort((a,b)=>Number(a.closure)-Number(b.closure)||a.hazard-b.hazard||
-    a.duration-b.duration||a.distance-b.distance)[0];
-  return {source:'Risk comparison',recommendedIndex:best.index,
-    label:best.index?'Alternative '+best.index:'Optimal',
-    reasoning:(complete?'Combined weather and geographic exposure':'Geographic risk')+
-      ' '+Math.round(best.hazard)+'/100 · '+Math.round(best.distance/1000)+' km.',
-    tradeoff:(complete?'':'Weather coverage incomplete. ')+
-      (scored.some(r=>r.closure)?'Nearby closure reports need verification. ':'')+
-      'Routes without nearby closure reports rank first, then lower exposure and shorter time.'};
-};
-
+const getDeterministicRecommendation = require('../services/policy').rank;
 exports.compareRoutes = async (req, res) => {
   try {
     const { routes } = req.body;

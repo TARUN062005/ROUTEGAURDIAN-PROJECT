@@ -816,19 +816,7 @@ export const RouteMap = ({
       const alerts = replayingShipment.newsAlerts || replayingShipment.news_alerts || [];
       const aiReport = replayingShipment.aiReport || replayingShipment.ai_report;
 
-      const getLocalRiskLevel = (score) => {
-        if (score == null) return 'UNKNOWN';
-        let val = parseFloat(score);
-        if (Number.isNaN(val)) return 'UNKNOWN';
-        if (val > 0 && val <= 1.0) val = Math.round(val * 100);
-        else val = Math.round(val);
-        if (val <= 20) return 'LOW';
-        if (val <= 40) return 'MODERATE';
-        if (val <= 60) return 'HIGH';
-        return 'CRITICAL';
-      };
-
-      const severity = getLocalRiskLevel(riskScore);
+      const severity = replayingShipment.assessment?.severity || replayingShipment.severity || 'UNKNOWN';
 
       const mappedAiReport = aiReport ? { ...aiReport } : {
         executiveSummary: replayingShipment.riskSummary || 'Risk intelligence restored from saved shipment.',
