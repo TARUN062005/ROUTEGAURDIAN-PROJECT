@@ -260,10 +260,10 @@ exports.agentChat = async (req, res) => {
         const originQuery = currentState.origin;
         const destQuery = currentState.destination;
         const mode = currentState.mode === 'sea' ? 'ship' : currentState.mode === 'road' ? 'truck' : currentState.mode;
-        const cargo = currentState.cargo || 'General Cargo';
-        const priority = currentState.priority || 'standard';
-        const date = currentState.date || 'ASAP';
-        const time = currentState.time || '12:00';
+        const cargo = currentState.cargo || null;
+        const priority = currentState.priority || null;
+        const date = currentState.date || null;
+        const time = currentState.time || null;
 
         console.log(`[AGENT RUNNING CREATE] Locations: ${originQuery} -> ${destQuery} (${mode})`);
 
@@ -509,65 +509,17 @@ exports.agentChat = async (req, res) => {
             degraded: riskScore == null || !weatherReports.length || !!modeResult?.degraded,
             events: modeResult?.events || []
         };
-        // Route duplication check using routeHash
-        const crypto = require('crypto');
-        let routeHash = null;
-        if (route.geometry) {
-            const coords = route.geometry.coordinates || route.geometry;
-            if (Array.isArray(coords)) {
-                const cleanCoords = coords.map(p => [
-                    parseFloat(p[0]).toFixed(5),
-                    parseFloat(p[1]).toFixed(5)
-                ]);
-                const serialized = JSON.stringify(cleanCoords);
-                routeHash = crypto.createHash('sha256').update(serialized).digest('hex');
-            }
-        }
-
-        let shipment;
-        if (routeHash) {
-            try {
-                const existing = await prisma.shipment.findFirst({
-                    where: { routeHash, userId }
-                });
-                if (existing) {
-                    console.log(`[agentChat] Duplicate shipment found: ${routeHash} for user ${userId}. Bypassing creation.`);
-                    shipment = existing;
-                }
-            } catch (dbErr) {
-                console.warn('[AGENT] Failed to query existing shipments:', dbErr.message);
-            }
-        }
-
-        if (!shipment) {
-            try {
-                shipment = await prisma.shipment.create({
-                    data: {
-                        userId,
-                        origin: finalStart.display_name,
-                        destination: finalEnd.display_name,
-                        mode: mode === 'ship' ? 'sea' : mode === 'truck' ? 'road' : mode,
-                        distance: parseFloat(route.distance) || 0,
-                        eta: parseFloat(route.duration) || 0,
-                        riskScore: riskScore != null ? parseFloat(riskScore) : null,
-                        safetyScore: safetyScore != null ? parseFloat(safetyScore) : null,
-                        routeGeometry: route.geometry,
-                        routeHash,
-                        cargo,
-                        priority,
-                        date,
-                        time,
-                        weatherSummary: weatherImpact,
-                        riskSummary: riskScore==null?'Risk unavailable':'Geographic risk '+riskScore+'/100',
-                        aiReport: JSON.stringify(aiReport),
-                        newsAlerts: geoRiskResult ? (geoRiskResult.modes?.[engineMode]?.events || null) : null,
-                        status: 'active'
-                    }
-                });
-            } catch (dbErr) {
-                console.error('[AGENT] Failed to create shipment record in DB:', dbErr.message);
-            }
-        }
+        const job={ownerId:userId,id:require('node:crypto').randomUUID(),status:'completed',
+            origin:finalStart.display_name,destination:finalEnd.display_name,mode,
+            routeCoords:route.geometry.coordinates || route.geometry};
+        const result={riskScore,safetyScore,aiReport,events:modeResult?.events,provenance:aiReport.provenance};
+        result.assessment=require('../services/policy').snapshot(job,result);
+        job.result=result;
+        const {shipment}=await require('../services/shipments').save(prisma,userId,{
+          idempotencyKey:req.body.idempotencyKey || job.id,origin:job.origin,destination:job.destination,
+          mode:result.assessment.mode,distance:Number(route.distance),eta:Number(route.duration),
+          routeGeometry:{coordinates:job.routeCoords},cargo,priority,date,time
+        },job);
 
         const completedState = {
             ...currentState,

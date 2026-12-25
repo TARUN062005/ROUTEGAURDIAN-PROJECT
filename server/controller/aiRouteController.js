@@ -1436,77 +1436,14 @@ exports.getRiskJobStatus = async (req, res) => {
   }
 };
 
-exports.createShipment = async (req, res) => {
-  const startTime = Date.now();
+exports.createShipment = async (req,res) => {
   try {
-
-    const {
-      origin, destination, mode, distance, eta, riskScore, safetyScore, routeGeometry,
-      cargo, priority, date, time, weatherSummary, riskSummary, aiReport, newsAlerts,
-      waypointReports
-    } = req.body;
-    const { prisma } = require('../utils/dbConnector');
-    const crypto = require('crypto');
-
-    // Compute route hash to prevent duplicates
-    let routeHash = null;
-    if (routeGeometry) {
-      const coords = routeGeometry.coordinates || routeGeometry;
-      if (Array.isArray(coords)) {
-        const cleanCoords = coords.map(p => [
-          parseFloat(p[0]).toFixed(5),
-          parseFloat(p[1]).toFixed(5)
-        ]);
-        const serialized = JSON.stringify(cleanCoords);
-        routeHash = crypto.createHash('sha256').update(serialized).digest('hex');
-      }
-    }
-
-    if (routeHash) {
-      const existing = await prisma.shipment.findFirst({
-        where: { routeHash, userId: req.user.id }
-      });
-      if (existing) {
-        console.log(`[createShipment] Found duplicate shipment with routeHash: ${routeHash} for user ${req.user.id}. Bypassing creation.`);
-        const returnedExisting = {
-          ...existing,
-          risk_score: existing.riskScore,
-          safety_score: existing.safetyScore,
-          ai_report: existing.aiReport,
-          news_alerts: existing.newsAlerts,
-          waypoint_reports: existing.waypointReports
-        };
-        console.log('[DIAGNOSTIC - CREATE SHIPMENT RESPONSE (DUPLICATE)]', JSON.stringify(returnedExisting, null, 2));
-        console.log(`[SHIPMENT SAVE TIME] duplicate=true time=${Date.now() - startTime}ms`);
-        return res.json({ success: true, shipment: returnedExisting, isDuplicate: true });
-      }
-    }
-
-    const shipment = await prisma.shipment.create({
-      data: {
-        userId: req.user.id,
-        origin,
-        destination,
-        mode,
-        distance: parseFloat(distance) || 0,
-        eta: parseFloat(eta) || 0,
-        riskScore: riskScore != null ? parseFloat(riskScore) : null,
-        safetyScore: safetyScore != null ? parseFloat(safetyScore) : null,
-        routeGeometry: routeGeometry, // stores GeoJSON natively
-        routeHash,
-        cargo: cargo || null,
-        priority: priority || null,
-        date: date || null,
-        time: time || null,
-        weatherSummary: weatherSummary || null,
-        riskSummary: riskSummary || null,
-        aiReport: typeof aiReport === 'object' ? JSON.stringify(aiReport) : (aiReport || null),
-        newsAlerts: newsAlerts || null,
-        waypointReports: waypointReports || null,
-        status: 'active'
-      }
-    });
-
+    const {prisma}=require('../utils/dbConnector');
+    const {assessmentId}=req.body;
+    const job=assessmentId==null?null:await require('../services/RiskJobService').getJob(
+      require('zod').z.string().uuid().parse(assessmentId));
+    if(assessmentId!=null && (!job || job.ownerId!==req.user.id))return res.status(404).json({success:false,error:'Assessment unavailable'});
+    const {shipment,duplicate}=await require('../services/shipments').save(prisma,req.user.id,req.body,job);
     const returnedShipment = {
       ...shipment,
       risk_score: shipment.riskScore,
@@ -1516,12 +1453,9 @@ exports.createShipment = async (req, res) => {
       waypoint_reports: shipment.waypointReports
     };
 
-    console.log('[DIAGNOSTIC - CREATE SHIPMENT RESPONSE]', JSON.stringify(returnedShipment, null, 2));
-    console.log(`[SHIPMENT SAVE TIME] duplicate=false time=${Date.now() - startTime}ms`);
-    res.json({ success: true, shipment: returnedShipment });
-  } catch (error) {
-    console.error('[createShipment] Error:', error.message);
-    res.status(500).json({ error: "Shipment construction failed." });
+    res.json({success:true,duplicate,shipment:returnedShipment});
+  } catch(error){
+    res.status(error.name==='ZodError'?400:error.status===409?409:500).json({success:false,error:'Could not save this shipment'});
   }
 };
 
@@ -1542,7 +1476,7 @@ exports.getShipments = async (req, res) => {
         eta: true,
         riskScore: true,
         safetyScore: true,
-        routeHash: true,
+        routeHash: true, assessment:true, assessmentStatus:true,
         cargo: true,
         priority: true,
         date: true,

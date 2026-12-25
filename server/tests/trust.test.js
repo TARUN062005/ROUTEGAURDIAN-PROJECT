@@ -14,3 +14,16 @@ test('index boundaries and unknown',()=>{
  assert.deepEqual([null,0,20,21,40,41,60,61].map(p.severity),['UNKNOWN','LOW','LOW','MODERATE','MODERATE','HIGH','HIGH','CRITICAL']);
  assert.equal(p.rank([{duration:2,distance:3,intelligence:{riskScore:1}},{duration:4,distance:4,intelligence:{riskScore:20,outlook:{traffic:{samples:[{closed:false}]}}}}]).recommendedIndex,1);
 });
+
+test('concurrent saves, separate intent, forged evidence and foreign job',async()=>{
+ const save=require('../services/shipments').save;
+ const rows=new Map();
+ const db={shipment:{create:async({data})=>{if(rows.has(data.id))throw {code:'P2002'};rows.set(data.id,data);return data},findFirst:async({where})=>rows.get(where.id)}};
+ const intent={origin:'here',destination:'there',mode:'road',distance:4,eta:1,routeGeometry:{coordinates:[[1,2],[2,3]]},riskScore:0,idempotencyKey:'intent-123456789'};
+ const results=await Promise.all([save(db,'a',intent),save(db,'a',intent)]);
+ assert.equal(results.filter(r=>r.duplicate).length,1);
+ assert.equal(results[0].shipment.riskScore,null);
+ await save(db,'a',{...intent,idempotencyKey:'intent-123456788',cargo:'other'});
+ assert.equal(rows.size,2);
+ await assert.rejects(save(db,'a',intent,{ownerId:'b',status:'completed',result:{}}));
+});

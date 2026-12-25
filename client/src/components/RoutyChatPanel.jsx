@@ -607,6 +607,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
 
     try {
       const res = await axios.post(`${BASE_URL}/api/ai/agent/chat`, {
+        idempotencyKey: crypto.randomUUID(),
         message: cmd, jobIds,
         selectedPlace:selectedPlace.current?.display_name===cmd?selectedPlace.current:undefined,
         state: stateToSend,
@@ -733,6 +734,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
 
     try {
       const res = await axios.post(`${BASE_URL}/api/ai/agent/chat`, {
+        idempotencyKey: crypto.randomUUID(),
         message: 'confirmed',
         state: pendingState,
         confirmedSource,
@@ -842,6 +844,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
 
     try {
       await axios.post(`${BASE_URL}/api/ai/agent/chat`, {
+        idempotencyKey: crypto.randomUUID(),
         message: 'reset',
         state: cleared,
         history: [],

@@ -568,17 +568,9 @@ const Dashboard = () => {
               mode: m,
               distance: activeRoute.distance,
               eta: activeRoute.duration,
-              riskScore: intel.riskScore,
-              safetyScore: intel.safetyScore,
-              routeGeometry: activeRoute.geometry,
-              cargo: 'General Cargo',
-              priority: 'standard',
-              date: 'ASAP',
-              time: '12:00',
-              weatherSummary: intel.aiReport?.weatherImpact || 'UNKNOWN',
-              riskSummary: intel.recommendedMode || 'unavailable',
-              aiReport: intel.aiReport,
-              newsAlerts: intel.events || null
+              idempotencyKey: crypto.randomUUID(),
+              assessmentId: intel.assessment?.assessmentId ?? null,
+              routeGeometry: activeRoute.geometry
             };
 
             const pendingQueue = JSON.parse(localStorage.getItem(queueKey) || '[]');
