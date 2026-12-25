@@ -1,5 +1,5 @@
 const sources = [
-  ['Road', 'OSRM calculates the road geometry. Travel times exclude current traffic.'],
+  ['Road', 'TomTom can calculate truck routes. OSRM provides driving estimates without truck restrictions. Times exclude live traffic.'],
   ['Sea', 'Searoute estimates a shipping path between ports. It does not track a vessel.'],
   ['Air', 'The line estimates a great-circle path between airports.'],
   ['Risk', 'Nearby reports are scored with rules. Fixed corridor zones describe geography, not current incidents. Missing evidence leaves risk unassessed.'],

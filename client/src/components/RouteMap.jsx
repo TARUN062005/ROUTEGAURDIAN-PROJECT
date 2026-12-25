@@ -518,8 +518,8 @@ export const RouteMap = ({
     try {
       const res = suppliedRoutes?.length ? {data:{success:true,routes:suppliedRoutes}} : await axios.get(`${BASE_URL}/api/ai/directions`, {
         signal, params: {
-          startLat: parseFloat(start.lat), startLng: parseFloat(start.lng || start.lon),
-          endLat: parseFloat(end.lat),     endLng: parseFloat(end.lng || end.lon),
+          startLat: parseFloat(start.lat), startLng: parseFloat(start.lng ?? start.lon),
+          endLat: parseFloat(end.lat),     endLng: parseFloat(end.lng ?? end.lon),
           vehicle: mode, sourceName: start.display_name, destName: end.display_name,
         },
       });
@@ -530,7 +530,7 @@ export const RouteMap = ({
           ...r, id: i,
           coords: r.geometry.coordinates.map(c => [c[1], c[0]]),
           intelligence: { loading: true },
-          baseDuration: r.duration / scale,
+          baseDuration: r.geometryMethod === "tomtom" ? r.duration : r.duration / scale,
         }));
         setAllRoutes(processed);
 
@@ -761,13 +761,13 @@ export const RouteMap = ({
 
   const sourceCoord = useMemo(() => {
     if (!selectedSource) return null;
-    const lat = parseFloat(selectedSource.lat), lng = parseFloat(selectedSource.lng || selectedSource.lon);
+    const lat = parseFloat(selectedSource.lat), lng = parseFloat(selectedSource.lng ?? selectedSource.lon);
     return isNaN(lat) || isNaN(lng) ? null : [lat, lng];
   }, [selectedSource]);
 
   const destCoord = useMemo(() => {
     if (!selectedDestination) return null;
-    const lat = parseFloat(selectedDestination.lat), lng = parseFloat(selectedDestination.lng || selectedDestination.lon);
+    const lat = parseFloat(selectedDestination.lat), lng = parseFloat(selectedDestination.lng ?? selectedDestination.lon);
     return isNaN(lat) || isNaN(lng) ? null : [lat, lng];
   }, [selectedDestination]);
 
@@ -1203,7 +1203,7 @@ export const RouteMap = ({
       </AnimatePresence>
 
       {/* MAP */}
-      <MapContainer center={[25, 15]} zoom={2}
+      <MapContainer center={L.CRS.EPSG3857.unproject(L.Projection.SphericalMercator.bounds.getCenter())} zoom={2}
         minZoom={2} maxZoom={18} wheelDebounceTime={45} wheelPxPerZoomLevel={90}
         maxBounds={[[-85, -360], [85, 360]]}
         maxBoundsViscosity={0.5}

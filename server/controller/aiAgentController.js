@@ -29,7 +29,7 @@ const lookup = async (query,mode) => {
             }
         }
         const aiRouteController = require('./aiRouteController');
-        const searchRequest = { query: { q: query, limit: 1 } };
+        const searchRequest = { query: { q: query, limit: mode === 'truck' ? 5 : 1, mode: mode === 'truck' ? 'road' : undefined } };
         let results = null;
         const searchResponse = {
             json: (data) => {
@@ -129,10 +129,10 @@ exports.agentChat = async (req, res) => {
     if (/^(summary|show route|show details|what have you got|my route)\??$/i.test(cmd)) {
       const details=['origin','destination','mode','cargo','date','time','priority']
         .filter(k=>currentState[k]).map(k=>k+' · '+currentState[k]);
-      return reply(details.join('\n')||'No route yet. Try “Mumbai to Dubai by sea”.');
+      return reply(details.join('\n')||'No route yet. Enter your origin and destination.');
     }
     if (/^(hi|hello|hey|help|thanks|thank you|what can you do)[!.? ]*$/i.test(cmd))
-      return reply('I can plan a route, check your shipments and look up reports. Try “Mumbai to Dubai by sea”, “latest news” or “check worker”.');
+      return reply('I can plan a route, check your shipments and look up reports. Try “latest news” or “check worker”.');
     const routeCommand=/\bfrom .+ to .+/i.test(cmd) && !/\b(risk|weather|news|incident|forecast|compare)\b/i.test(cmd);
     const responseText = !routeCommand && await require('../services/intelligence/assessment').answer(
       cmd, userId, prisma, req.body.jobIds, require('../services/RiskJobService'));
@@ -185,7 +185,7 @@ exports.agentChat = async (req, res) => {
         Number.isFinite(pick.lat) && Math.abs(pick.lat)<=90 && Number.isFinite(pick.lon) && Math.abs(pick.lon)<=180;
       const fields=selected?{[slot]:cmd}:parse(cmd,currentState);
       if (!Object.keys(fields).length && cmd!==state.date && cmd!==state.time)
-        return reply('Try “from Mumbai”, “to Dubai”, or “by sea”. Type reset to start over.');
+        return reply('Enter an origin, destination or transport mode. Type reset to start over.');
       if (currentState.currentStep==='completed' && fields.origin && fields.destination)
         Object.assign(currentState,{date:null,time:null,cargo:null,priority:null});
       const changedMode=fields.mode && fields.mode!==currentState.mode;
@@ -287,7 +287,7 @@ exports.agentChat = async (req, res) => {
             return res.json({
                 success: true,
                 type: 'CLARIFY',
-                message: `I couldn't locate "${missing}" on the map. Please provide a more specific city or port name.`,
+                message: `I couldn't locate "${missing}" on the map. Try adding a street, district or postal code.`,
                 state: updatedState,
                 clarifyField: failedField,
                 options: []
@@ -439,6 +439,12 @@ exports.agentChat = async (req, res) => {
                 mode, originQuery, destQuery
             );
         } catch (routeErr) {
+            if (mode === 'truck') {
+                await saveState(currentState);
+                return reply(routeErr.status === 404 || routeErr.status === 422
+                    ? 'No connecting road route found. Try a more specific address or select another nearby street.'
+                    : 'Road routing is temporarily unavailable. Your trip details are still here. Type "confirm" to retry.');
+            }
             console.error('[AGENT ROUTE ENGINE FAILED]:', routeErr.message);
             const updatedState = { ...currentState, mode: null, currentStep: 'mode' };
             await saveState(updatedState);
@@ -451,6 +457,7 @@ exports.agentChat = async (req, res) => {
         }
 
         const route = routes[0];
+        if (!route && mode === 'truck') return reply('No route returned. Check the locations or type "confirm" to retry.');
         if (!route) {
             const updatedState = { ...currentState, mode: null, currentStep: 'mode' };
             await saveState(updatedState);
@@ -682,9 +689,9 @@ exports.processAIIntent = async (req, res) => {
             return res.json({ success: true, type: 'MISSION', source: start, destination: end, analysis: { voice_text: `Calculating route from ${intent.origin} to ${intent.destination}.` } });
         }
 
-        res.json({ success: true, type: 'CHAT', reply: 'Try “Mumbai to Rotterdam by sea”.' });
+        res.json({ success: true, type: 'CHAT', reply: 'Choose a mode and enter your origin and destination.' });
     } catch (err) {
         console.error('[ROUTY ERROR]:', err.message);
-        res.json({ success: true, type: 'CHAT', reply: 'Try: "Route from Mumbai to Rotterdam".' });
+        res.json({ success: true, type: 'CHAT', reply: 'Enter the origin and destination.' });
     }
 };

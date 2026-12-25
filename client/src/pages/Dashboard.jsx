@@ -606,9 +606,9 @@ const Dashboard = () => {
         const destCoords = coords[coords.length - 1];
         if (selectedSource && selectedDest) {
           const sourceMatches = Math.abs(selectedSource.lat - origCoords[1]) < 0.001 &&
-                                Math.abs((selectedSource.lon || selectedSource.lng) - origCoords[0]) < 0.001;
+                                Math.abs((selectedSource.lon ?? selectedSource.lng) - origCoords[0]) < 0.001;
           const destMatches = Math.abs(selectedDest.lat - destCoords[1]) < 0.001 &&
-                              Math.abs((selectedDest.lon || selectedDest.lng) - destCoords[0]) < 0.001;
+                              Math.abs((selectedDest.lon ?? selectedDest.lng) - destCoords[0]) < 0.001;
           if (!sourceMatches || !destMatches) {
             setReplayingShipment(null);
             setOriginalAnalysis(null);

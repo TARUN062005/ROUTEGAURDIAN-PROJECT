@@ -36,12 +36,7 @@ const WELCOME = {
   text: "Where are you shipping from and to? Include a mode or choose one below.",
 };
 
-const SUGGESTIONS = [
-  'Shanghai to Rotterdam by sea',
-  'Mumbai to Dubai',
-  'JFK to Heathrow by air',
-  'Delhi to London',
-];
+const SUGGESTIONS = ['Road', 'Sea', 'Air'];
 
 const isValidLocationLocal = (q) => {
   if (!q) return false;
@@ -589,22 +584,24 @@ const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onR
   // Search autocomplete watcher
   useEffect(() => {
     if (!convState.mode || (convState.origin && convState.destination) ||
-        !/^[\p{L} .,'’-]{3,60}$/u.test(input) || /\b(to|from|why|how|show|what|weather|risk|confirm|reset)\b/i.test(input)) {
+        input.trim().length < 2 || input.length > 300 || selectedPlace.current?.display_name === input || /\b(to|from|why|how|show|what|weather|risk|confirm|reset)\b/i.test(input)) {
       setSuggestions([]);
       setShowSuggestions(false);
       return;
     }
 
+    setShowSuggestions(false);
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
         const modeParam = convState.mode || 'sea';
         const res = await axios.get(`${BASE_URL}/api/ai/search`, {
           signal: controller.signal,
-          params: { q: input, mode: modeParam, limit: 5 },
+          params: { q: input, mode: modeParam, limit: 5, autocomplete: true },
           withCredentials: true
         });
         const results = Array.isArray(res.data) ? res.data : (res.data?.results || []);
+        if (controller.signal.aborted) return;
         setSuggestions(results);
         setShowSuggestions(results.length > 0);
       } catch (err) {

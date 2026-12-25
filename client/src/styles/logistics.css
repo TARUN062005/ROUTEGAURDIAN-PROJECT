@@ -153,8 +153,9 @@ body,#root{font-family:var(--numbers);font-variant-numeric:tabular-nums}
  #root .rg-chat input{font-size:16px}
 }
 
-.vehicle-preview,.device-position{border-radius:50%;border:2px solid #fff;box-shadow:0 2px 8px #0008;background:#1259c3}
-.vehicle-preview svg{width:100%;height:100%;padding:3px;display:block}
+.device-position{border-radius:50%;border:2px solid #fff;box-shadow:0 2px 8px #0008;background:#1259c3}
+.vehicle-preview{pointer-events:none;filter:drop-shadow(0 2px 2px #061524bb)}
+.vehicle-preview svg{display:block;width:100%;height:100%;transform-origin:center}
 .device-position{background:#008df9;box-shadow:0 0 0 8px #008df933,0 1px 5px #0007}
 .location-control{display:flex;align-items:center;gap:8px}
 .location-control span{background:var(--hull);padding:8px;max-width:180px;color:var(--sounding)}

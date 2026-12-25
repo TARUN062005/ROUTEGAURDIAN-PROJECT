@@ -3,11 +3,7 @@ import {Marker, useMap} from 'react-leaflet';
 import {Crosshair} from 'lucide-react';
 import L from 'leaflet';
 
-const shapes = {
-  air: '<path d="M12 1Q14 1 14 5V9L23 15V17L14 14V19L17 21V23L12 22L7 23V21L10 19V14L1 17V15L10 9V5Q10 1 12 1"/>',
-  ship: '<path d="M12 1L19 7L18 22H6L5 7Z"/><path fill="#17364d" d="M8 9h8v6H8zm0 8h8v2H8z"/>',
-  truck: '<rect x="5" y="1" width="14" height="22" rx="5"/><path fill="#17364d" d="M7 6h10l-1 4H8zm1 10h8l1 3H7z"/><path stroke="#f97350" stroke-width="2" d="M7 21h3m4 0h3"/>',
-};
+import {vehicleArtwork} from './vehicleArtwork';
 
 // Interpolate along the same projected segments that Leaflet draws.
 function makePath(coords){
@@ -26,39 +22,50 @@ function makePath(coords){
 }
 
 export function NavigationSimulator({coords,isActive,isNavigating,speedMultiplier,freightMode,simResetToken,onPlaybackEnd}){
+  const map=useMap();
   const marker=useRef(null);
   const progress=useRef(0);
   const route=useMemo(()=>isActive?makePath(coords):null,[coords,isActive]);
-  const mode=freightMode==='air'?'air':freightMode==='ship'?'ship':'truck';
+  const mode=freightMode==='air'?'air':['ship','sea'].includes(freightMode)?'ship':'truck';
   const label='Simulated '+({air:'plane',ship:'ship',truck:'car'})[mode];
   const icon=useMemo(()=>L.divIcon({
-    className:'vehicle-preview',iconSize:[34,34],
-    html:'<svg viewBox="0 0 24 24" fill="white" aria-hidden="true">'+shapes[mode]+'</svg>'
+    className:'vehicle-preview',iconSize:[44,44],iconAnchor:[22,22],
+    html:vehicleArtwork(mode)
   }),[mode]);
   useEffect(()=>{progress.current=0;},[route,simResetToken]);
   useEffect(()=>{
     if(!route?.total || !marker.current)return;
     const {path,total,projection}=route;
-    let frame,previous,idx=0;
+    let frame,previous,heading,idx=0;
     if(isNavigating && progress.current>=1)progress.current=0;
     const tick=now=>{
-      if(previous!==undefined)progress.current=Math.min(1,progress.current+Math.min(now-previous,80)*speedMultiplier/30000);
+      const elapsed = previous === undefined ? 0 : Math.min(now-previous,80);
+      if (isNavigating) progress.current = Math.min(1, progress.current + elapsed * speedMultiplier / 60000);
       previous=now;
       const distance=progress.current*total;
       while(idx<path.length-1 && distance>=path[idx+1].start)idx++;
       const {a,delta,length,start,angle}=path[idx];
-      marker.current.setLatLng(projection.unproject(a.add(delta.multiplyBy((distance-start)/length))));
+      const point=projection.unproject(a.add(delta.multiplyBy((distance-start)/length)));
+      marker.current.setLatLng(point);
       const svg=marker.current.getElement()?.firstElementChild;
-      if(svg)svg.style.transform='rotate('+angle+'deg)';
+      if (svg) {
+        // Ease only the heading, keeping the position on the provider polyline.
+        if (heading === undefined) heading = angle;
+        const turn = ((angle - heading + 540) % 360 + 360) % 360 - 180;
+        heading += turn * (1 - Math.exp(-elapsed / 105));
+        // Leaflet rounds marker positions to whole pixels. Compensate at low zoom.
+        const {x,y}=map.project(point);
+        svg.style.transform = 'translate3d('+(x-Math.round(x))+'px,'+(y-Math.round(y))+'px,0) rotate('+heading+'deg)';
+      }
       if(!isNavigating)return;
       if(progress.current>=1)onPlaybackEnd(false);
       else frame=requestAnimationFrame(tick);
     };
     tick(performance.now());
     return ()=>cancelAnimationFrame(frame);
-  },[route,simResetToken,isNavigating,speedMultiplier,onPlaybackEnd]);
+  },[map,route,simResetToken,isNavigating,speedMultiplier,onPlaybackEnd]);
   if(!route?.total)return null;
-  return <Marker ref={marker} position={coords[0]} icon={icon} title={label} alt={label} zIndexOffset={6000}/>;
+  return <Marker ref={marker} position={coords[0]} icon={icon} interactive={false} keyboard={false} title={label} alt={label} zIndexOffset={6000}/>;
 }
 
 const locationIcon=L.divIcon({className:'device-position',iconSize:[18,18]});

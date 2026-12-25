@@ -3,18 +3,17 @@ import {Link,useNavigate} from 'react-router-dom';
 import {Compass,ArrowRight} from 'lucide-react';
 import axios from 'axios';
 import BASE_URL from '../lib/apiBase';
-import {stamp,routeColors} from '../lib/routeOptions';
+import {stamp} from '../lib/routeOptions';
 import {useAuth} from '../lib/auth/hooks/useAuth';
 import FeedStatus from '../components/FeedStatus';
 
 const Globe=lazy(()=>import('../components/LandingGlobe'));
-const examples=['Mumbai to Singapore','Delhi to Hyderabad','Chennai to Dubai'];
 class ChartFallback extends Component {
  state={failed:false};
  static getDerivedStateFromError(){return {failed:true};}
  render(){return this.state.failed?null:this.props.children;}
 }
-function Chart({active}){
+function Chart(){
 
  const [visible,show]=useState(false);
  useEffect(()=>{
@@ -25,8 +24,8 @@ function Chart({active}){
    watch();query.addEventListener('change',watch);
    return ()=>{query.removeEventListener('change',watch);};
  },[]);
- return <div className="chart" role="img" aria-label={'Example freight routes. '+examples[active]}>
- <div className="poster"/><div className="bearing-ring" aria-hidden="true"/>{visible&&<ChartFallback><Suspense fallback={null}><Globe active={active}/></Suspense></ChartFallback>}
+ return <div className="chart" role="img" aria-label="World globe">
+ <div className="poster"/><div className="bearing-ring" aria-hidden="true"/>{visible&&<ChartFallback><Suspense fallback={null}><Globe/></Suspense></ChartFallback>}
  </div>
 }
 export default function LandingPage(){
@@ -35,7 +34,6 @@ export default function LandingPage(){
   const [feed,setFeed]=useState(null);
   const [incidents, setIncidents] = useState([]);
   const [fetchingIncidents, setFetchingIncidents] = useState(true);
-  const [activePreset, setActivePreset] = useState(0);
 
   useEffect(() => {
     if (!loading && user) {
@@ -67,11 +65,7 @@ export default function LandingPage(){
  <section className="chart-hero"><div><h1>Compare routes.<br/><em>Understand risk.</em></h1>
  <p>Plan by road, sea or air with weather, incident reports and clear coverage gaps.</p>
  <Link className="primary" to="/auth">Open dashboard <ArrowRight size={18}/></Link>
- <div className="example-ports"><h2>Example passages</h2>{examples.map((name,i)=><button key={name} onClick={()=>setActivePreset(i)} aria-pressed={i===activePreset}>
- <i style={{background:routeColors[i]}}/>{name}<span>{['Sea','Road','Air'][i]}</span></button>)}</div>
- </div><Chart active={activePreset}/></section>
- <section className="example-plan"><h2>Example comparison / Depot North to Yard South</h2>
- <p>A is fastest at 7 h 10 min. B takes 45 min longer with lower exposure (21 vs 38). C lacks weather coverage.</p></section>
+ </div><Chart/></section>
  <section id="reports"><h2>Incident reports</h2>
  {fetchingIncidents?<p role="status">Checking reports...</p>:<FeedStatus feed={feed}/>}
  {incidents.map((item,i)=><article key={i}><time>{stamp(item.published_at)}</time><h3>{item.headline}</h3>

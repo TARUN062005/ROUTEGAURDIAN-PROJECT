@@ -1,4 +1,5 @@
-const osrmBase = (process.env.OSRM_BASE_URL || 'https://router.project-osrm.org').replace(/\/+$/, '');
+const { queryPhoton, findRoadPlaces } = require('../services/roadPlaces');
+const { roadRoutes } = require('../services/roadRouting');
 
 const axios = require('axios');
 const NodeCache = require('node-cache');
@@ -226,55 +227,6 @@ function sanitizeEnKeepCommas(text, fallback = "Sector") {
   const latinOnly = text.replace(/[^\x00-\x7F]/g, "").replace(/[\(\)\[\]\+\*]/g, "").trim();
   return latinOnly.length >= 2 ? latinOnly : fallback;
 }
-
-// Fallback Chain Helper: Photon Geocoder (No Auth required)
-const queryPhoton = async (q, limit) => {
-  try {
-    const response = await axios.get('https://photon.komoot.io/api/', {
-      params: { q, limit },
-      timeout: 5000
-    });
-    if (response.data && Array.isArray(response.data.features)) {
-      return response.data.features.filter(f => f.geometry?.coordinates?.length === 2 && f.geometry.coordinates.every(Number.isFinite)).map(f => {
-        const props = f.properties || {};
-        const coords = f.geometry.coordinates;
-
-        const parts = [
-          props.name,
-          props.city,
-          props.district,
-          props.state,
-          props.country
-        ].filter(Boolean);
-        const displayName = parts.join(', ');
-
-        return {
-          place_id: props.osm_id || require('node:crypto').createHash('sha256').update(JSON.stringify([props.name,coords])).digest('hex').slice(0,20),
-          osm_type: props.osm_type === 'N' ? 'node' : props.osm_type === 'W' ? 'way' : 'relation',
-          osm_id: props.osm_id,
-          lat: String(coords[1]),
-          lon: String(coords[0]),
-          display_name: displayName,
-          class: props.osm_key,
-          type: props.osm_value || props.type || 'administrative',
-          importance: props.importance || 0.5,
-          address: {
-            city: props.city || (props.osm_value === 'city' ? props.name : undefined),
-            state: props.state,
-            state_district: props.district,
-            country: props.country,
-            country_code: props.countrycode?.toLowerCase(),
-            postcode: props.postcode
-          }
-        };
-      });
-    }
-    return [];
-  } catch (err) {
-    console.warn(`[FALLBACK PROVIDER] Photon failed for "${q}":`, err.message);
-    return [];
-  }
-};
 
 // Fallback Chain Helper: GeoNames Geocoder (Optional, requires username)
 const queryGeoNames = async (q, limit) => {
@@ -618,46 +570,6 @@ function getWeatherCondition(code) {
   return "Clear";
 }
 
-/**
- * Logistics Risk Intelligence Engine: Multi-Category Event Detection
- * Following Strict Step 1-8 Operational Protocols
- */
-const isUniqueRoute = (route, existing) => {
-  return !existing.some(ext => {
-    const coords1 = route.geometry.coordinates;
-    const coords2 = ext.geometry.coordinates;
-    let matches = 0;
-    const sampleSize = 25;
-    const step = Math.max(1, Math.floor(coords1.length / sampleSize));
-    let checked = 0;
-    for (let i = 0; i < coords1.length; i += step) {
-      checked++;
-      const p = coords1[i];
-      const match = coords2.some(p2 => Math.abs(p[0] - p2[0]) < 0.0005 && Math.abs(p[1] - p2[1]) < 0.0005);
-      if (match) matches++;
-    }
-    return (matches / checked) > 0.80;
-  });
-};
-
-/**
- * Fetch routes from OSRM with alternatives enabled
- */
-const fetchRoutesFromProvider = async (start, end, profile = 'driving', primaryOnly=false) => {
-  try {
-    const osrmUrl = `${osrmBase}/route/v1/${profile}/${start[1]},${start[0]};${end[1]},${end[0]}?geometries=geojson&alternatives=${!primaryOnly}&steps=${!primaryOnly}&overview=full`;
-    const response = await axios.get(osrmUrl, { timeout: 12000 });
-    if (!response.data || !Array.isArray(response.data.routes)) {
-      console.warn('[OSRM] Unexpected response shape — returning empty routes');
-      return [];
-    }
-    return response.data.routes;
-  } catch (err) {
-    console.error('[OSRM] Fetch failed:', err.message);
-    return [];
-  }
-};
-
 function getMaritimeRegion(lat, lon) {
   return null;
 }
@@ -898,21 +810,6 @@ const deduplicateWeatherReports = (reports, mode) => {
 // ═══════════════════════════════════════════════════════════════════════════
 // --- API HANDLERS ---
 
-const getNearestRoadPoint = async (lat, lng) => {
-  try {
-    const url = `${osrmBase}/nearest/v1/driving/${lng},${lat}`;
-    const response = await axios.get(url, { timeout: 4000 });
-    if (response.data && Array.isArray(response.data.waypoints) && response.data.waypoints.length > 0) {
-      const location = response.data.waypoints[0].location; // [lng, lat]
-      return { lat: location[1], lng: location[0] };
-    }
-    return { lat, lng };
-  } catch (err) {
-    console.warn(`[OSRM NEAREST] Nearest query failed for ${lat},${lng}, using original coordinates:`, err.message);
-    return { lat, lng };
-  }
-};
-
 const computeRouteInternal = (...args) => require('../services/routy/gateway')
   .shared('directions',args,30000,()=>calculateDirections(...args));
 const calculateDirections = async (startLat, startLng, endLat, endLng, rawVehicle = 'driving', sourceName, destName, primaryOnly=false) => {
@@ -965,18 +862,6 @@ const calculateDirections = async (startLat, startLng, endLat, endLng, rawVehicl
   // Hard guard — sea/air must never fall through to OSRM land routing
   if (isShip || isAir) {
     console.log(`[ROUTING] ${isShip ? 'MARITIME' : 'AIR'} mode confirmed — using dedicated routing engine`);
-  }
-
-  // ── ROAD SNAPPING FOR LAND ROUTING ──────────────────────
-  let snappedStart = { lat: sLat, lng: sLon };
-  let snappedEnd = { lat: eLat, lng: eLon };
-  if (!primaryOnly && !isShip && !isAir) {
-    const [snapStart, snapEnd] = await Promise.all([
-      getNearestRoadPoint(sLat, sLon),
-      getNearestRoadPoint(eLat, eLon)
-    ]);
-    snappedStart = snapStart;
-    snappedEnd = snapEnd;
   }
 
   // ── OPTIMIZATION: BYPASS NOMINATIM REVERSE GEOCODING IF SUPPLIED ──
@@ -1109,7 +994,7 @@ const calculateDirections = async (startLat, startLng, endLat, endLng, rawVehicl
     return processedRoutes;
   }
 
-  // ── LAND ROUTING via OSRM ────────────────────────────────
+  // ── LAND ROUTING ────────────────────────────────
   const cacheKey = `v24-land-${primaryOnly}-${sLat.toFixed(6)}-${sLon.toFixed(6)}-${eLat.toFixed(6)}-${eLon.toFixed(6)}-${vehicle}`;
   if (routeCache.has(cacheKey)) {
     const cachedRoutes = routeCache.get(cacheKey);
@@ -1124,63 +1009,9 @@ const calculateDirections = async (startLat, startLng, endLat, endLng, rawVehicl
     return cachedRoutes;
   }
 
-  const vehicleProfileMap = { 'car': 'driving', 'bike': 'cycling', 'foot': 'walking', 'bus': 'driving', 'truck': 'driving' };
-  const speedScaleMap = { 'car': 1, 'bike': 3, 'foot': 8, 'bus': 1.5, 'truck': 1.3 };
-
-  const profile = vehicleProfileMap[vehicle] || 'driving';
-  const scale = speedScaleMap[vehicle] || 1;
-
-  let paths = await fetchRoutesFromProvider([snappedStart.lat, snappedStart.lng], [snappedEnd.lat, snappedEnd.lng], profile, primaryOnly);
-
-  if (!paths || paths.length === 0) {
-    throw {
-      status: 404,
-      error: 'No route found',
-      details: 'OSRM land routing engine could not find any drivable segments connecting these points.'
-    };
-  }
-
-  paths = paths.filter((path,i,all)=>path.geometry?.coordinates?.length>1 &&
-    isUniqueRoute(path,all.slice(0,i).filter(p=>p.geometry?.coordinates?.length>1)));
-  // Ask OSRM for via routes only when the direct response lacks choices.
-  if (!primaryOnly && paths.length < 3 && paths.length > 0) {
-    const primary = paths[0];
-    const distanceKm = (primary.distance || 0) / 1000;
-    const midIdx = Math.floor(primary.geometry.coordinates.length / 2);
-    const mid = primary.geometry.coordinates[midIdx];
-    const offsetScale = distanceKm > 100 ? 0.08 : 0.02;
-    for (const [latOff, lngOff] of [[offsetScale, -offsetScale], [-offsetScale, offsetScale]]) {
-      if (paths.length >= 3) break;
-      try {
-        const vRes = await axios.get(`${osrmBase}/route/v1/${profile}/${snappedStart.lng},${snappedStart.lat};${mid[0] + lngOff},${mid[1] + latOff};${snappedEnd.lng},${snappedEnd.lat}?geometries=geojson&overview=full`, {timeout:3500});
-        const candidate=vRes.data.routes?.[0];
-        if (candidate?.geometry?.coordinates?.length && candidate.duration<=primary.duration*1.75 &&
-            isUniqueRoute(candidate,paths)) paths.push(candidate);
-      } catch (e) { }
-    }
-  }
-
+  processedRoutes = await roadRoutes([[sLon, sLat], [eLon, eLat]], vehicle, primaryOnly);
   const routeTime = Date.now() - routeStart;
-
-  const intelStart = Date.now();
-  processedRoutes = paths.map((route, i) => {
-    const intelligence = {};
-    return {
-      id: i,
-      type: i === 0 ? 'Fastest estimate' : i === 1 ? 'Balanced' : 'Alternative',
-      geometryMethod: "osrm",
-      geometry: route.geometry,
-      distance: route.distance,
-      duration: route.duration * scale,
-      summary: route.legs?.[0]?.summary || 'Primary Roadway',
-      intelligence,
-      vehicle,
-      steps: route.legs?.flatMap(leg=>leg.steps||[]).map(s => ({ instruction: s.maneuver?.instruction, distance: s.distance })) || [],
-    };
-  });
-  const intelTime = Date.now() - intelStart;
-
-  processedRoutes = require('../services/routeOptions').fastest(processedRoutes);
+  const intelTime = 0;
   routeCache.set(cacheKey, processedRoutes);
 
   const totalTime = Date.now() - totalStart;
@@ -1198,7 +1029,7 @@ exports.computeRouteInternal = computeRouteInternal;
 exports.getDirections = async (req, res) => {
   try {
     const { startLat, startLng, endLat, endLng, vehicle: rawVehicle = 'driving', sourceName, destName } = req.query;
-    if (!startLat || !startLng || !endLat || !endLng) return res.status(400).json({ error: 'Missing coords' });
+    if ([startLat,startLng,endLat,endLng].some(v => typeof v !== 'string' || !v.trim() || !Number.isFinite(Number(v)))) return res.status(400).json({ error: 'Missing coords' });
 
     // Log [ROUTE REQUEST]
 
@@ -1217,11 +1048,15 @@ exports.getDirections = async (req, res) => {
 exports.searchLocation = async (req, res) => {
   const searchStart = Date.now();
   try {
-    const { q, limit = 6, mode } = req.query;
-    const targetMode = (mode || '').toLowerCase().trim();
+    const { q, mode } = req.query;
+    const limit = Math.min(7, Math.max(1, parseInt(req.query.limit, 10) || 6));
+    const targetMode = String(mode || '').toLowerCase().trim();
+    if (['road', 'truck', 'car', 'driving', 'land'].includes(targetMode)) {
+      return res.json(await findRoadPlaces(q, limit, req.query.autocomplete === 'true'));
+    }
 
     // 1. Production Input Guard (Protocol v39)
-    if (!q || q.trim().length < 2 || !isValidLocation(q)) {
+    if (typeof q !== 'string' || q.length > 300 || q.trim().length < 2 || !isValidLocation(q)) {
       console.log(`[SEARCH TIME] duration=${Date.now() - searchStart}ms`);
       return res.json([]);
     }
@@ -1247,7 +1082,7 @@ exports.searchLocation = async (req, res) => {
         headers: { 'User-Agent': 'RouteGuardian-Orchestrator-Production/3.0' },
         timeout: 5000
       });
-      rawResults = response?.data || [];
+      rawResults = Array.isArray(response?.data) ? response.data : [];
     } catch (apiErr) {
       console.warn(`[GEOSYNC SATURATION] Nominatim failed for "${q}". Bypassing to Photon fallback...`);
     }
@@ -1306,7 +1141,7 @@ exports.searchLocation = async (req, res) => {
 
     const dedupKey = r => {
       const lat = parseFloat(r.lat);
-      const lon = parseFloat(r.lon || r.lng);
+      const lon = parseFloat(r.lon ?? r.lng);
       return `${Math.round(lat * 1000)},${Math.round(lon * 1000)}`;
     };
     const seen = new Set();
@@ -1359,7 +1194,7 @@ exports.optimizeRoute = async (req, res) => {
         !['truck','road','car','driving','air','sea','ship'].includes(vehicle)) {
       return res.status(400).json({ error: 'Invalid locations or mode' });
     }
-    const [from, to] = await Promise.all([origin, destination].map(async q => (await queryPhoton(q, 1))?.[0]));
+    const [from, to] = await Promise.all([origin, destination].map(async q => (await (['air','sea','ship'].includes(vehicle) ? queryPhoton(q, 1) : findRoadPlaces(q, 1)))?.[0]));
     if (!from || !to) return res.status(422).json({ error: 'Location unavailable' });
     const routes = await computeRouteInternal(from.lat, from.lon, to.lat, to.lon, vehicle, origin, destination);
     const optimized = await require('../services/RouteOptimizationService').optimize(routes, { origin, destination, vehicle });

@@ -316,6 +316,7 @@ export const ShipmentCreationFlow = ({ departureField, onAsk,
 
   const fetchLocations = async (query, which) => {
     const modeKey = freightMode === 'ship' ? 'sea' : freightMode === 'truck' ? 'road' : freightMode;
+    abortControllers.current[which]?.abort();
     const trimmed = query.trim().toLowerCase();
     const key = `${modeKey}:${trimmed}`;
     
@@ -328,68 +329,32 @@ export const ShipmentCreationFlow = ({ departureField, onAsk,
     // 1. Direct hit in local cache
     if (searchCache.has(key)) { 
       const data = searchCache.get(key);
-      setSlot(which, { results: data }); 
+      setSlot(which, { results: data, searching: false, error: null });
       console.log(`[SEARCH - CACHE DIRECT HIT] query=${query}`);
       return; 
     }
 
-    // 2. Prefix search index local lookup (fuzzy search matching on similar prefixes in cache)
-    let localMatches = [];
-    for (const [cacheKey, cacheData] of searchCache.entries()) {
-      if (cacheKey.startsWith(`${modeKey}:`)) {
-        const cachedPrefix = cacheKey.split(':')[1];
-        if (trimmed.startsWith(cachedPrefix) || cachedPrefix.startsWith(trimmed)) {
-          const matches = cacheData.filter(item => 
-            item.display_name.toLowerCase().includes(trimmed)
-          );
-          localMatches = [...localMatches, ...matches];
-        }
-      }
-    }
-
-    if (localMatches.length > 0) {
-      const seen = new Set();
-      const uniqueMatches = [];
-      for (const item of localMatches) {
-        const ident = `${item.lat}-${item.lon || item.lng}`;
-        if (!seen.has(ident)) {
-          seen.add(ident);
-          uniqueMatches.push(item);
-        }
-      }
-      
-      const filtered = filterResultsByMode(uniqueMatches);
-      if (filtered.length >= 3) {
-        console.log(`[SEARCH - CACHE PREFIX HIT] query=${query} matched ${filtered.length} local items`);
-        setSlot(which, { results: filtered.slice(0, 6) });
-        return;
-      }
-    }
-
-    // Cancel previous search for this input slot
-    if (abortControllers.current[which]) {
-      abortControllers.current[which].abort();
-    }
-    abortControllers.current[which] = new AbortController();
-
-    setSlot(which, { searching: true });
+    const controller = new AbortController();
+    abortControllers.current[which] = controller;
+    setSlot(which, { searching: true, error: null });
     try {
       const res  = await axios.get(`${BASE_URL}/api/ai/search`, {
-        params: { q: query, limit: 6, mode: modeKey },
+        params: { q: query, limit: 6, mode: modeKey, autocomplete: true },
         timeout: 6000,
-        signal: abortControllers.current[which].signal,
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       const data = filterResultsByMode(res.data || []);
       if (data.length > 0) searchCache.set(key, data);
       
       console.log(`[SEARCH - NETWORK FETCH] query=${query}`);
 
-      setSlot(which, { results: data, searching: false });
+      setSlot(which, { results: data, searching: false, error: data.length || needsRes ? null : 'No matches. Try a district or postal code.' });
     } catch (err) {
       if (axios.isCancel(err) || err.name === 'CanceledError') {
         return; // ignore cancelled request
       }
-      setSlot(which, { results: [], searching: false });
+      setSlot(which, { results: [], searching: false, error: 'Search unavailable. Try again.' });
     }
   };
 
@@ -468,6 +433,7 @@ export const ShipmentCreationFlow = ({ departureField, onAsk,
   };
 
   const handleInputBlur = (which) => {
+    if (!needsRes) return;
     setTimeout(() => {
       setSlot(which, (currentState) => {
         if (currentState.selected) return {};
@@ -499,9 +465,10 @@ export const ShipmentCreationFlow = ({ departureField, onAsk,
       setSlot(which, { error: 'Select an airport for air routes.', results: [] });
       return;
     }
+    abortControllers.current[which]?.abort();
     const short = loc.display_name?.split(',')[0] || loc.display_name;
     setActiveDropdown(null);
-    setSlot(which, { selected: loc, query: short, results: [], slotState: null, error: null });
+    setSlot(which, { selected: loc, query: short, searching: false, results: [], slotState: null, error: null });
     
     // Log selected search result
     console.log(`[SEARCH]\nquery=${short}\nselected=${loc.display_name}`);
@@ -520,6 +487,7 @@ export const ShipmentCreationFlow = ({ departureField, onAsk,
   };
 
   const clearSlot = (which) => {
+    abortControllers.current[which]?.abort();
     setSlot(which, { query: '', results: [], selected: null, slotState: null, searching: false, error: null });
     onClearRoute?.();
   };
@@ -554,7 +522,9 @@ export const ShipmentCreationFlow = ({ departureField, onAsk,
             dotColor={dotColor}
             query={slot.query}
             setQuery={text => {
-              setSlot(which, { query: text, error: null });
+              abortControllers.current[which]?.abort();
+              setActiveDropdown(which);
+              setSlot(which, { query: text, results: [], searching: false, error: null });
               if (slot.selected) setSlot(which, { selected: null, slotState: null, results: [], error: null });
             }}
             results={slot.results}

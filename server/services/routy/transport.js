@@ -30,7 +30,7 @@ async function dashboard(req,res) {
       .then(r=>r.data).catch(()=>({status:'unknown'}))
   ]);
   const provider=process.env.ROUTY_PROVIDER || (process.env.GEMINI_API_KEY?'gemini':'local');
-  const result={provider,mongo,worker,road:process.env.OSRM_BASE_URL?'configured':'demo',
+  const result={provider,mongo,worker,road:(process.env.TOMTOM_API_KEY || process.env.OSRM_BASE_URL)?'configured':'demo',
     traffic:process.env.TOMTOM_API_KEY?'configured':'unavailable',
     vessel:process.env.BARENTSWATCH_CLIENT_ID && process.env.BARENTSWATCH_CLIENT_SECRET?'configured':'unavailable',requests:metrics.snapshot(),providers:require('../intelligence/providers').health};
   res.set('Cache-Control','no-store');
