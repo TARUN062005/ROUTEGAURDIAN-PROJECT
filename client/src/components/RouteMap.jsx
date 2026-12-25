@@ -410,10 +410,11 @@ const makeAirportMarkerIcon = (type) => {
 
 const AnimatedPolyline = ({ positions, children, eventHandlers, ...style }) => {
   const [frame, setFrame] = useState(null);
-  const visibleCoords = frame?.positions === positions ? frame?.points ?? [] : [];
+  const still=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const visibleCoords = still?positions:frame?.positions === positions ? frame?.points ?? [] : [];
 
   useEffect(() => {
-    if (!positions || positions.length === 0) {
+    if (still || !positions || positions.length === 0) {
       return;
     }
 
@@ -433,7 +434,7 @@ const AnimatedPolyline = ({ positions, children, eventHandlers, ...style }) => {
     }, stepInterval);
 
     return () => clearInterval(timer);
-  }, [positions]);
+  }, [positions,still]);
 
   if (visibleCoords.length < 2) return null;
   return <Polyline positions={visibleCoords} pathOptions={{...style,interactive:!!eventHandlers}} eventHandlers={eventHandlers}>{children}</Polyline>;
@@ -451,7 +452,7 @@ const MapFitBounds = ({ allRoutes, summaryVisible }) => {
       if (!bounds.isValid()) return;
       const fit = () => {
         const { x, y } = map.getSize();
-        const cover = summaryVisible && window.innerWidth < 768 ? Math.round(y * 0.58) : 0;
+        const cover = summaryVisible ? Math.min(138,y*.32) : 24;
         map.fitBounds(bounds, {
           paddingTopLeft: [Math.min(48, x / 8), Math.min(88, (y - cover) / 3)],
           paddingBottomRight: [Math.min(48, x / 8), cover + 28],
@@ -534,14 +535,14 @@ export const RouteMap = ({
   simResetToken = 0,
   aiRecommendation = null,
   resetSignal = null,
-  retryRisk, departureAt, suppliedRoutes = null,
+  cursor, retryRisk, departureAt, suppliedRoutes = null,
   replayingShipment = null,
   setReplayingShipment = null,
   centerMapTo = null,
 }) => {
   const [allRoutes, setAllRoutes]           = useState([]);
   const [loading, setLoading]               = useState(false);
-  const [mapType, setMapType]               = useState('map');
+  const [mapType, setMapType]               = useState('dark');
   const [tileWarning, setTileWarning]       = useState(null);   // { from } after auto-fallback
   const [tilesLoading, setTilesLoading]     = useState(false);
   const tileErrorCounts = useRef({});
@@ -679,7 +680,7 @@ export const RouteMap = ({
         setPortOriginCoord(null); setPortDestCoord(null);
         setPortOriginName(null);  setPortDestName(null);
         onRouteDataRef.current?.({ allRoutes: [], activeRouteIndex: 0 });
-        setRouteError('No route could be generated between these points.');
+        setRouteError('No route found. Edit or swap the places, or change mode.');
       }
     } catch (err) {
       if(signal.aborted) return;
@@ -894,7 +895,7 @@ export const RouteMap = ({
         const riskSev  = route.intelligence?.severity || 'UNKNOWN';
         const color=routeColors[route.id] || routeColors[0];
         const weight=isActive ? 8 : isHov ? 7 : 6;
-        const dash=route.id===1?'14 5':route.id===2?'5 5':null;
+        const dash=route.id===1?'18 10':route.id===2?'1 10':null;
 
         // Duration label
         const durLabel = freightMode === 'ship'
@@ -905,35 +906,17 @@ export const RouteMap = ({
 
         return (
           <React.Fragment key={route.id}>
-            {/* Glow line 1 - Wide soft outer glow */}
-            {activeLayers.route && (
-              <AnimatedPolyline
-                positions={route.coords}
-                color={color}
-                weight={isActive ? weight + 10 : (isHov ? weight + 8 : weight + 6)}
-                opacity={isActive ? 0.15 : (isHov ? 0.08 : 0.04)}
-                lineCap="round"
-                lineJoin="round"
-              />
-            )}
-            {/* Glow line 2 - Medium inner glow */}
-            {activeLayers.route && (
-              <AnimatedPolyline
-                positions={route.coords}
-                color={color}
-                weight={isActive ? weight + 4 : (isHov ? weight + 3 : weight + 2)}
-                opacity={isActive ? 0.35 : (isHov ? 0.18 : 0.08)}
-                lineCap="round"
-                lineJoin="round"
-              />
-            )}
+            {activeLayers.route && route.coords.length>1 && <Marker
+              position={route.coords[Math.floor((route.coords.length-1)*.5)]} title={'Route '+ 'ABC'[route.id]} alt={'Route '+ 'ABC'[route.id]}
+              icon={L.divIcon({className:'passage-pin',html:'<b style="border-color:'+color+'">'+ 'ABC'[route.id]+'</b>',iconSize:[24,24]})}
+              eventHandlers={{click:()=>onSetActiveRoute?.(route.id)}}/>}
             {/* Outline core */}
             {activeLayers.route && (
               <AnimatedPolyline
                 positions={route.coords}
-                color="white"
-                weight={isActive ? weight + 1 : (isHov ? weight + 1 : weight + 1)}
-                opacity={isActive ? 0.85 : 0.35}
+                color={isActive?'white':'#071a21'}
+                weight={isActive ? weight + 4 : weight + 2}
+                opacity={1}
                 lineCap="round"
                 lineJoin="round"
               />
@@ -1037,7 +1020,7 @@ export const RouteMap = ({
   const intelPanelOffset = showRiskPanel ? 'calc(min(390px, 100%) + 12px)' : '12px';
 
   return (
-    <div className="w-full h-full relative overflow-hidden dashboard-shell">
+    <div className="w-full h-full relative overflow-hidden">
       <style>{`
         @keyframes radar-pulse {
           0% {
@@ -1073,7 +1056,7 @@ export const RouteMap = ({
       </AnimatePresence>
 
       {/* Mode badge — always visible */}
-      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[1050] pointer-events-none">
+      <div className="hidden">
         <AnimatePresence mode="wait">
           <motion.div key={freightMode}
             initial={{ opacity: 0, y: -8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8 }}
@@ -1085,9 +1068,9 @@ export const RouteMap = ({
             }}>
             <div className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--accent)' }} />
             <span className="text-[10px] font-black text-white uppercase tracking-widest">
-              {freightMode === 'ship'  ? 'Maritime Route Intelligence'
+              {freightMode === 'ship'  ? 'Sea'
              : freightMode === 'air'  ? 'Air Route · Great-Circle Path'
-             : freightMode === 'truck' ? 'Road Route Intelligence'
+             : freightMode === 'truck' ? 'Road'
              : 'Route Intelligence'}
             </span>
             {isMaritime && showSeamarks && <span className="text-[8px] font-bold" style={{ color: 'var(--text-secondary)' }}>· OpenSeaMap</span>}
@@ -1136,12 +1119,12 @@ export const RouteMap = ({
       </div>
 
       {/* Layer picker — top right */}
-      <div className="absolute top-3 z-[1050] flex flex-col items-end gap-2" style={{ right: intelPanelOffset, transition: 'right 0.22s ease' }}>
+      <div className="absolute top-3 z-[1050] flex flex-col-reverse items-end gap-2 max-h-[calc(100%-24px)]" style={{ right: intelPanelOffset, transition: 'right 0.22s ease' }}>
         <AnimatePresence>
           {showLayerPicker && (
             <motion.div initial={{ opacity: 0, y: -6, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -6, scale: 0.98 }}
-              className="flex flex-col gap-2 p-2.5 rounded-2xl border" style={{ minWidth: 204, background: 'var(--surface)', borderColor: 'var(--border)' }}>
+              className="layer-picker overflow-y-auto flex flex-col gap-2 p-2.5 rounded-lg border" style={{ minWidth: 204, background: 'var(--surface)', borderColor: 'var(--border)' }}>
               <p className="text-[8px] font-black uppercase tracking-widest px-0.5" style={{ color: 'var(--text-secondary)' }}>Map Style</p>
               <div className="grid grid-cols-3 gap-1.5">
                 {layerOptions.map(t => (
@@ -1173,32 +1156,30 @@ export const RouteMap = ({
               </button>
 
               <div className="w-full h-px bg-slate-800/80 my-1" />
-              <p className="text-[8px] font-black uppercase tracking-widest px-0.5 mb-1.5" style={{ color: 'var(--text-secondary)' }}>Intelligence Overlays</p>
-              <div className="space-y-1.5 text-xs text-slate-300 font-bold px-0.5">
-                {[
-                  { id: 'route', label: 'Route Corridor', emoji: '🛣️' },
-                  { id: 'weather', label: 'Weather Metrics', emoji: '🌤️' },
-                  { id: 'risks', label: 'Risk Hotspots', emoji: '⚠️' },
-                  { id: 'ports', label: 'Seaports Network', emoji: '⚓' },
-                  { id: 'airports', label: 'Airports Network', emoji: '✈️' },
-                  { id: 'incidents', label: 'Live Incidents', emoji: '📡' },
-                ].map(layer => (
-                  <label key={layer.id} className="flex items-center gap-2.5 cursor-pointer py-0.5 select-none hover:text-white transition-colors">
-                    <input
-                      type="checkbox"
-                      checked={activeLayers[layer.id]}
-                      onChange={(e) => setActiveLayers(prev => ({ ...prev, [layer.id]: e.target.checked }))}
-                      className="rounded border-slate-700 bg-slate-900 text-cyan-500 focus:ring-cyan-500/20 w-3.5 h-3.5 cursor-pointer"
-                    />
-                    <span>{layer.emoji} {layer.label}</span>
-                  </label>
-                ))}
-              </div>
+              {Object.entries({
+                Route: {route: 'Route corridor'},
+                Conditions: {weather:'Weather', risks:'Risk areas', incidents:'Incident reports'},
+                Places: {ports:'Seaports', airports:'Airports'}
+              }).map(([group, layers]) => (
+                <fieldset key={group}>
+                  <legend>{group}</legend>
+                  {Object.entries(layers).map(([id, name]) => (
+                    <label key={id} className="flex items-center gap-2 min-h-11 cursor-pointer">
+                      <input type="checkbox" checked={!!activeLayers[id]}
+                        onChange={event => {
+                          const checked = event.target.checked;
+                          setActiveLayers(prev => ({ ...prev, [id]: checked }));
+                        }} />
+                      {name}
+                    </label>
+                  ))}
+                </fieldset>
+              ))}
             </motion.div>
           )}
         </AnimatePresence>
         <button onClick={() => setShowLayerPicker(v => !v)} title="Map layers" aria-label="Map layers and basemap styles" aria-expanded={showLayerPicker}
-          className={`w-[34px] h-[34px] rounded-xl border flex items-center justify-center transition-all dashboard-surface-strong ${showLayerPicker ? 'text-white' : ''}`}
+          className={`w-11 h-11 shrink-0 rounded-lg border flex items-center justify-center transition-all dashboard-surface-strong ${showLayerPicker ? 'text-white' : ''}`}
           style={{ color: showLayerPicker ? 'var(--accent)' : 'var(--text-secondary)' }}>
           <Layers size={15} />
         </button>
@@ -1206,7 +1187,7 @@ export const RouteMap = ({
 
       {/* Risk score badge — bottom right, above zoom controls */}
       <AnimatePresence>
-        {allRoutes.length > 0 && activeIntel && (
+        {!showLayerPicker && !summaryVisible && allRoutes.length > 0 && activeIntel && (
           <motion.div
             initial={{ opacity: 0, scale: 0.9, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -1229,7 +1210,7 @@ export const RouteMap = ({
                   : riskSeverity === 'CRITICAL'
                   ? 'bg-red-600 border-red-500 hover:bg-red-700 text-white'
                   : ['HIGH','MODERATE','CAUTION'].includes(riskSeverity)
-                  ? 'bg-amber-500 border-amber-400 hover:bg-amber-600 text-white'
+                  ? 'bg-amber-400 border-amber-400 hover:bg-amber-300 text-slate-950'
                   : 'bg-emerald-600 border-emerald-500 hover:bg-emerald-700 text-white'
               }`}
             >
@@ -1328,12 +1309,13 @@ export const RouteMap = ({
         style={{ position: 'absolute', inset: 0, height: '100%', width: '100%' }}
         zoomControl={false} dragging attributionControl={false}>
         <CenterMapControl centerCoord={centerMapTo} />
+        {cursor && <Marker position={cursor} title="Passage position" alt="Passage position"/>}
         <MapFitBounds allRoutes={allRoutes} summaryVisible={summaryVisible} />
         <MapReset resetSignal={resetSignal} />
         <ResizeWatcher />
         {!allRoutes.length && recentRoutes?.length > 0 && <SavedCorridors routes={recentRoutes} onLoad={onLoadRecent} />}
         <ZoomControl position="bottomright" />
-        {activeIntel?.outlook?.weather?.rows.map(r=><CircleMarker key={r.offset} center={[r.lat,r.lon]} radius={6}
+        {activeIntel?.outlook?.weather?.rows?.filter(r=>Number.isFinite(r.lat)&&Number.isFinite(r.lon)).map(r=><CircleMarker key={r.offset} center={[r.lat,r.lon]} radius={6}
           color={r.warnings.length?'#fb923c':r.covered?'#38bdf8':'#94a3b8'}>
           <Popup>{r.eta} · {r.warnings.join(', ') || (r.covered?'Below thresholds':'Incomplete forecast')}</Popup>
         </CircleMarker>)}

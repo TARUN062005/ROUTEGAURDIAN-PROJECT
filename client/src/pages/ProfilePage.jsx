@@ -80,14 +80,6 @@ const ProfilePage = () => {
     return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   }, [displayUser?.createdAt]);
 
-  // Count Risk assessments from activity logs
-  const riskAssessmentsPerformed = useMemo(() => {
-    return activities.filter(a => {
-      const act = (a.action || '').toLowerCase();
-      return act.includes('risk') || act.includes('analyze') || act.includes('route') || act.includes('shipment');
-    }).length || shipmentsCount;
-  }, [activities, shipmentsCount]);
-
   if (error) return <p role="alert">{error}</p>;
   if (loading) {
     return (
@@ -146,7 +138,7 @@ const ProfilePage = () => {
             <div className="space-y-4 w-full">
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-950/40 border border-cyan-500/20 text-cyan-400 text-xs font-black uppercase tracking-wider">
-                  <Shield size={10} /> Secure Identity Module
+                  <Shield size={10} /> My profile
                 </div>
                 <h2 className="text-xl font-black text-white tracking-tight break-words">
                   {displayUser?.name || 'Operative'}
@@ -175,7 +167,7 @@ const ProfilePage = () => {
                 className="w-full flex items-center justify-center gap-2 px-5 py-3 bg-slate-900 border border-slate-800 hover:border-cyan-500/40 hover:bg-[#101826] rounded-2xl text-xs font-bold uppercase tracking-wider text-white transition-all shadow-md active:scale-95 cursor-pointer"
               >
                 <Edit3 size={13} className="text-cyan-400" />
-                <span>Edit Profile</span>
+                <span>Edit profile</span>
               </button>
             </div>
           </div>
@@ -207,15 +199,7 @@ const ProfilePage = () => {
                 </div>
               </div>
 
-              <div className="bg-slate-950/60 border border-slate-850 p-4 rounded-xl flex items-center gap-3.5">
-                <div className="w-9 h-9 rounded-lg bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 flex-shrink-0">
-                  <Shield size={16} />
-                </div>
-                <div>
-                  <span className="text-xs font-bold text-slate-300 uppercase tracking-wider block">Risk Assessments</span>
-                  <span className="text-lg font-black text-white leading-none mt-1 block">{riskAssessmentsPerformed}</span>
-                </div>
-              </div>
+
             </div>
           </div>
         </div>

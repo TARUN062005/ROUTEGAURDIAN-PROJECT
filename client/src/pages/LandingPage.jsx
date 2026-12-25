@@ -1,56 +1,35 @@
-import FeedStatus from '../components/FeedStatus';
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { 
-  Shield, ArrowRight, Globe, Anchor,
-  Plane, Truck, Layers, Cpu, Compass
-} from 'lucide-react';
-import { useAuth } from '../lib/auth/hooks/useAuth';
+import {Component,lazy,Suspense,useState,useEffect,useRef} from 'react';
+import {Link,useNavigate} from 'react-router-dom';
+import {Compass,ArrowRight} from 'lucide-react';
 import axios from 'axios';
-import API_BASE from '../lib/apiBase';
+import BASE_URL from '../lib/apiBase';
+import {stamp,routeColors} from '../lib/routeOptions';
+import {useAuth} from '../lib/auth/hooks/useAuth';
+import FeedStatus from '../components/FeedStatus';
 
-const BASE_URL = API_BASE;
-
-const PRESETS = [
-  {
-    id: 'mumbai-singapore',
-    label: 'Mumbai → Singapore',
-    origin: 'Mumbai Port, India',
-    destination: 'Singapore Strait',
-    mode: 'Sea',
-    color: '#00C2FF',
-    svgPath: 'M 60,180 C 130,200 200,220 240,260 T 340,300',
-    originX: 60, originY: 180,
-    destX: 340, destY: 300,
-    vesselX: 200, vesselY: 230,
-  },
-  {
-    id: 'delhi-hyderabad',
-    label: 'Delhi → Hyderabad',
-    origin: 'New Delhi IGI, India',
-    destination: 'Hyderabad Transit Hub',
-    mode: 'Road',
-    color: '#FF9F43',
-    svgPath: 'M 200,60 Q 205,170 200,310',
-    originX: 200, originY: 60,
-    destX: 200, destY: 310,
-    vesselX: 202, vesselY: 190,
-  },
-  {
-    id: 'chennai-dubai',
-    label: 'Chennai → Dubai',
-    origin: 'Chennai Intl (MAA)',
-    destination: 'Dubai Cargo (DWC)',
-    mode: 'Air',
-    color: '#FF5C7A',
-    svgPath: 'M 340,280 Q 200,180 60,80',
-    originX: 340, originY: 280,
-    destX: 60, destY: 80,
-    vesselX: 200, vesselY: 150,
-  },
-];
-
-const LandingPage = () => {
+const Globe=lazy(()=>import('../components/LandingGlobe'));
+const examples=['Mumbai to Singapore','Delhi to Hyderabad','Chennai to Dubai'];
+class ChartFallback extends Component {
+ state={failed:false};
+ static getDerivedStateFromError(){return {failed:true};}
+ render(){return this.state.failed?null:this.props.children;}
+}
+function Chart({active}){
+ const ref=useRef(null);
+ const [visible,show]=useState(false);
+ useEffect(()=>{
+   const query=matchMedia('(prefers-reduced-motion: reduce), (max-width: 640px)');
+   if(navigator.connection?.saveData||navigator.deviceMemory<4||!document.createElement('canvas').getContext('webgl2'))return;
+   const observer=new IntersectionObserver(([entry])=>show(entry.isIntersecting&&!query.matches));
+   const watch=()=>{observer.disconnect();observer.observe(ref.current);};
+   watch();query.addEventListener('change',watch);
+   return ()=>{query.removeEventListener('change',watch);observer.disconnect();};
+ },[]);
+ return <div ref={ref} className="chart" role="img" aria-label={'Example freight routes. '+examples[active]}>
+ <div className="poster"/>{visible&&<ChartFallback><Suspense fallback={null}><Globe active={active}/></Suspense></ChartFallback>}
+ </div>
+}
+export default function LandingPage(){
   const { user, loading } = useAuth();
   const navigate = useNavigate();
   const [feed,setFeed]=useState(null);
@@ -82,312 +61,22 @@ const LandingPage = () => {
     fetchIncidents();
   }, []);
 
-  const scrollToSection = (id) => {
-    const element = document.getElementById(id);
-    if (element) {
-      element.scrollIntoView({ behavior: 'smooth' });
-    }
-  };
 
-  if (loading || user) {
-    return (
-      <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#060B18]">
-        <div className="relative flex items-center justify-center">
-          <div className="absolute w-24 h-24 border-2 rounded-full opacity-30 animate-ping border-cyan-400" />
-          <div className="absolute w-16 h-16 border-t-2 rounded-full animate-spin border-cyan-400" />
-          <Shield className="text-white" size={32} />
-        </div>
-        <p className="mt-8 text-xs tracking-[0.3em] uppercase text-slate-300">Restoring Encrypted Session...</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="public-home min-h-screen bg-[#030712] text-[#F1F5F9] font-sans selection:bg-cyan-500/30 overflow-x-hidden relative">
-
-      {/* Background neon glows */}
-      <div className="absolute top-0 left-1/4 w-[600px] h-[600px] bg-cyan-500/5 rounded-full blur-[140px] pointer-events-none -z-10" />
-      <div className="absolute top-[60vh] right-10 w-[700px] h-[700px] bg-blue-600/5 rounded-full blur-[160px] pointer-events-none -z-10" />
-
-      {/* Grid mask overlay */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#0f172a_1px,transparent_1px),linear-gradient(to_bottom,#0f172a_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_50%,#000_70%,transparent_100%)] opacity-20 pointer-events-none -z-10" />
-
-      {/* 1. NAVIGATION BAR */}
-      <nav className="rg-public-header fixed top-0 w-full z-[100] bg-[#030712]  border-b border-slate-900 px-6 py-4">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-
-          {/* Logo brand */}
-          <button className="flex items-center gap-3 group text-left cursor-pointer" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
-            <div className="w-8 h-8 rounded-xl border border-cyan-500/20 bg-cyan-950/20 overflow-hidden flex items-center justify-center group-hover:border-cyan-400 transition-all duration-300">
-              <img src="/LOGO.png" alt="RouteGuardian Logo" className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
-            </div>
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-[0.25em] text-slate-300 leading-none mb-1">RouteGuardian</p>
-              <p className="text-xs font-bold text-white leading-none">Logistics Intelligence</p>
-            </div>
-          </button>
-
-          {/* Links */}
-          <div className="rg-public-nav flex items-center gap-6 text-sm font-semibold">
-            <button onClick={() => scrollToSection('features')} className="text-slate-300 hover:text-white transition-colors cursor-pointer">Features</button>
-            <button onClick={() => scrollToSection('intelligence')} className="text-slate-300 hover:text-white transition-colors cursor-pointer">Reports</button>
-            <Link to="/auth" className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-black shadow-md shadow-cyan-500/10 hover:shadow-cyan-400/20 transition-all duration-300 transform active:scale-95">
-              Open dashboard
-            </Link>
-          </div>
-        </div>
-      </nav>
-
-      {/* 2. HERO SECTION */}
-      <section className="pt-32 pb-20 px-6 max-w-7xl mx-auto grid lg:grid-cols-12 gap-12 items-center min-h-[76vh]">
-        <div className="lg:col-span-7 space-y-6 text-left">
-
-          <h1 className="text-4xl sm:text-5xl lg:text-[3.25rem] font-black text-white leading-[1.15] tracking-tight">
-            See the risks along your route
-          </h1>
-
-          <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
-            Compare sea, air and road routes with weather forecasts and reports of nearby disruptions.
-          </p>
-
-          <div className="flex flex-wrap gap-4 pt-2">
-            <Link to="/auth" className="flex items-center gap-2 px-6 py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-black text-xs uppercase tracking-wider transition-all shadow-lg shadow-cyan-500/10 hover:shadow-cyan-400/20">
-              Open dashboard <ArrowRight size={14} />
-            </Link>
-            <button onClick={() => scrollToSection('intelligence')} className="px-6 py-3.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-700 text-white font-bold text-xs uppercase tracking-wider transition-all cursor-pointer">
-              Incident reports
-            </button>
-          </div>
-        </div>
-
-        {/* 3. HERO DASHBOARD TERMINAL MOCKUP */}
-        <div className="lg:col-span-5 flex flex-col gap-4 w-full relative z-10">
-
-          {/* Glassmorphic Mockup Container */}
-          <div className="bg-[#101826] border border-slate-800/80  rounded-2xl shadow-2xl overflow-hidden flex flex-col">
-
-            {/* Header Tabs */}
-            <div className="px-5 py-3 border-b border-slate-800 bg-[#090f1d]/80 flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <div className="w-2 h-2 rounded-full bg-red-500/60" />
-                <div className="w-2 h-2 rounded-full bg-yellow-500/60" />
-                <div className="w-2 h-2 rounded-full bg-green-500/60" />
-                <span className="text-xs text-slate-300 font-mono ml-2">Example route · simulated</span>
-              </div>
-              <div className="flex items-center gap-1">
-                <div className="w-1 h-1 rounded-full bg-cyan-400 animate-pulse" />
-                <span className="text-xs text-cyan-400 font-black uppercase tracking-widest">Preview</span>
-              </div>
-            </div>
-
-            {/* Selector bar */}
-            <div className="p-3 border-b border-slate-850 flex bg-slate-950 gap-1.5">
-              {PRESETS.map((p, idx) => (
-                <button
-                  key={p.id}
-                  onClick={() => setActivePreset(idx)}
-                  className={`flex-1 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
-                    activePreset === idx
-                      ? 'bg-slate-900 text-[#00C2FF] border border-slate-800'
-                      : 'text-slate-300 hover:text-white bg-transparent border border-transparent'
-                  }`}
-                >
-                  {p.mode}
-                </button>
-              ))}
-            </div>
-
-            {/* Interactive Vector Route Map */}
-            <div className="relative h-[200px] border-b border-slate-850 bg-slate-950/60 flex items-center justify-center p-4">
-              <div className="absolute inset-0 bg-[linear-gradient(to_right,#0c1324_1px,transparent_1px),linear-gradient(to_bottom,#0c1324_1px,transparent_1px)] bg-[size:16px_16px]" />
-
-              <svg className="w-full h-full relative z-10" viewBox="0 0 400 400">
-                <path
-                  d={PRESETS[activePreset].svgPath}
-                  fill="none"
-                  stroke={PRESETS[activePreset].color}
-                  strokeWidth="3.5"
-                  strokeLinecap="round"
-                  style={{ strokeDasharray: '8, 8' }}
-                />
-
-                {/* Nodes */}
-                <circle cx={PRESETS[activePreset].originX} cy={PRESETS[activePreset].originY} r="5" fill={PRESETS[activePreset].color} />
-                <circle cx={PRESETS[activePreset].destX} cy={PRESETS[activePreset].destY} r="5" fill={PRESETS[activePreset].color} />
-
-                {/* Pulsing Target Tracker */}
-                <g transform={`translate(${PRESETS[activePreset].vesselX}, ${PRESETS[activePreset].vesselY})`}>
-                  <circle r="9" fill="rgba(255,255,255,0.12)" className="animate-ping" />
-                  <circle r="4.5" fill="#FFF" />
-                </g>
-              </svg>
-
-            </div>
-            <div className="px-5 py-4 border-t border-slate-700" aria-live="polite">
-              <p className="font-semibold text-base leading-relaxed">
-                {PRESETS[activePreset].origin} → {PRESETS[activePreset].destination}
-              </p>
-            </div>
-
-          </div>
-        </div>
-      </section>
-
-      {/* 4. FOUR CORE INTEL PILLARS */}
-      <section id="features" className="py-20 px-6 border-t border-slate-900 bg-[#030712] relative z-10">
-        <div className="max-w-7xl mx-auto space-y-12">
-
-          {/* Section Heading */}
-          <div className="text-center space-y-3 max-w-xl mx-auto">
-            <h2 className="text-3xl font-black tracking-tight text-white uppercase text-center">
-              Route planning tools
-            </h2>
-            <p className="text-slate-300 text-xs sm:text-sm leading-relaxed text-center font-medium">
-              A comprehensive risk model built for enterprise fleet assurance. We evaluate all transit parameters offline and online.
-            </p>
-          </div>
-
-          {/* Pillars Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-
-            {/* Pillar 1 */}
-            <div className="bg-slate-950 border border-slate-900/60 rounded-2xl p-6 hover:border-cyan-500/20 hover:shadow-xl hover:shadow-cyan-500/5 transition-all duration-300 flex flex-col justify-between text-left h-60">
-              <div className="w-10 h-10 rounded-xl bg-cyan-500/10 flex items-center justify-center border border-cyan-500/20 text-cyan-400">
-                <Globe size={18} />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-sm font-black text-white uppercase tracking-wider">Geopolitical Analysis</h3>
-                <p className="text-xs text-slate-300 leading-relaxed font-medium">
-                  Continuous tracking of conflict zones, trade sanctions, airspace closures, and piracy risks along global transit vectors.
-                </p>
-              </div>
-            </div>
-
-            {/* Pillar 2 */}
-            <div className="bg-slate-950 border border-slate-900/60 rounded-2xl p-6 hover:border-emerald-500/20 hover:shadow-xl hover:shadow-emerald-500/5 transition-all duration-300 flex flex-col justify-between text-left h-60">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20 text-emerald-400">
-                <Cpu size={18} />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-sm font-black text-white uppercase tracking-wider">Route comparison</h3>
-                <p className="text-xs text-slate-300 leading-relaxed font-medium">
-                  Provider routes and estimated waypoints across multi-mode transportation lines.
-                </p>
-              </div>
-            </div>
-
-            {/* Pillar 3 */}
-            <div className="bg-slate-950 border border-slate-900/60 rounded-2xl p-6 hover:border-amber-500/20 hover:shadow-xl hover:shadow-amber-500/5 transition-all duration-300 flex flex-col justify-between text-left h-60">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center border border-amber-500/20 text-amber-500">
-                <Compass size={18} />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-sm font-black text-white uppercase tracking-wider">Weather Intelligence</h3>
-                <p className="text-xs text-slate-300 leading-relaxed font-medium">
-                  Granular weather corridor forecasts inspecting high wind gusts, heavy storms, and tropical storm paths.
-                </p>
-              </div>
-            </div>
-
-            {/* Pillar 4 */}
-            <div className="bg-slate-950 border border-slate-900/60 rounded-2xl p-6 hover:border-purple-500/20 hover:shadow-xl hover:shadow-purple-500/5 transition-all duration-300 flex flex-col justify-between text-left h-60">
-              <div className="w-10 h-10 rounded-xl bg-purple-500/10 flex items-center justify-center border border-purple-500/20 text-purple-400">
-                <Layers size={18} />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-sm font-black text-white uppercase tracking-wider">Shipment Analytics</h3>
-                <p className="text-xs text-slate-300 leading-relaxed font-medium">
-                  SaaS telemetry records documenting safety history logs, threat level intersections, and risk profiles.
-                </p>
-              </div>
-            </div>
-
-          </div>
-        </div>
-      </section>
-
-      {/* 5. LIVE INCIDENTS PREVIEW */}
-      <section id="intelligence" className="py-20 px-6 border-t border-slate-900 bg-[#030712]">
-        <div className="max-w-7xl mx-auto space-y-10">
-
-          {/* Header */}
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div className="space-y-3 text-left">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-500/10 border border-red-500/20 text-red-400 text-[10px] font-black uppercase tracking-wider">
-                Geopolitical reports
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-black text-white uppercase">Incident reports</h2>
-              <FeedStatus feed={feed}/>
-            </div>
-            <Link to="/auth" className="flex items-center gap-1.5 text-xs text-cyan-400 font-extrabold hover:text-cyan-300 hover:underline flex-shrink-0 transition-colors">
-              Access Full Threat Feed <ArrowRight size={12} />
-            </Link>
-          </div>
-
-          {fetchingIncidents ? (
-            <div className="grid md:grid-cols-3 gap-6">
-              {[0, 1, 2].map(i => (
-                <div key={i} className="bg-slate-950 border border-slate-900/60 rounded-2xl p-5 h-40 animate-pulse space-y-4">
-                  <div className="w-20 h-4 bg-slate-800/60 rounded" />
-                  <div className="w-full h-8 bg-slate-800/60 rounded" />
-                  <div className="w-1/2 h-4 bg-slate-800/60 rounded" />
-                </div>
-              ))}
-            </div>
-          ) : incidents.length > 0 ? (
-            <div className="grid md:grid-cols-3 gap-6">
-              {incidents.map((inc, i) => {
-                return (
-                  <div key={i} className="bg-slate-950 border border-slate-900/60 rounded-2xl p-5 hover:border-slate-800 transition-all duration-300 flex flex-col justify-between text-left space-y-4">
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <time className="text-xs text-slate-300" dateTime={inc.published_at}>{new Date(inc.published_at).toLocaleDateString()}</time>
-                        <span className="text-xs text-slate-300 font-bold uppercase tracking-wider">{inc.category || 'general'}</span>
-                      </div>
-                      <h4 className="text-xs sm:text-sm font-extrabold text-white leading-relaxed line-clamp-3">
-                        {inc.headline}
-                      </h4>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[10px] text-slate-300 border-t border-slate-800/50 pt-3 flex-shrink-0">
-                      <a href={inc.source_url} rel="noopener noreferrer" target="_blank" className="text-sm underline text-cyan-300 truncate">{inc.publisher || 'Read source'}</a>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="bg-slate-950 border border-slate-900/60 rounded-2xl p-8 text-center text-slate-300 font-semibold text-xs tracking-wider uppercase">
-              An empty feed does not establish safe conditions.
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* 6. PLATFORM CTA CARD */}
-      <section className="py-20 px-6 border-t border-slate-900 text-center bg-[#030712] relative z-10">
-        <div className="max-w-xl mx-auto space-y-6">
-          <h2 className="text-3xl font-semibold tracking-tight">Plan your next shipment</h2>
-          <div className="pt-2">
-            <Link to="/auth" className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-black text-xs uppercase tracking-wider transition-all shadow-lg shadow-cyan-500/10 hover:shadow-cyan-400/20">
-              Open dashboard <ArrowRight size={14} />
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* 7. BRAND FOOTER */}
-      <footer className="border-t border-slate-900 bg-[#03060E] py-10 px-6 text-center text-slate-300 text-xs">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4">
-          <div className="flex items-center gap-3">
-            <Shield size={16} className="text-cyan-400" />
-            <span className="font-black uppercase tracking-wider text-slate-300">RouteGuardian</span>
-          </div>
-          <p className="font-medium">© {new Date().getFullYear()} RouteGuardian. All rights reserved.</p>
-        </div>
-      </footer>
-    </div>
-  );
-};
-
-export default LandingPage;
+ return <main className="chart-home">
+ <header><strong><Compass/>RouteGuardian</strong><a href="#reports">Incident reports</a><Link to="/auth">Sign in</Link></header>
+ <section className="chart-hero"><div><h1>Which route is worth the extra time?</h1>
+ <p>Compare road, sea and air routes. See where weather or nearby incidents could change your plan, and where evidence is missing.</p>
+ <Link className="primary" to="/auth">Open dashboard <ArrowRight size={18}/></Link>
+ <div className="example-ports"><h2>Example passages</h2>{examples.map((name,i)=><button key={name} onClick={()=>setActivePreset(i)} aria-pressed={i===activePreset}>
+ <i style={{background:routeColors[i]}}/>{name}<span>{['Sea','Road','Air'][i]}</span></button>)}</div>
+ </div><Chart active={activePreset}/></section>
+ <section className="example-plan"><h2>Example comparison / Depot North to Yard South</h2>
+ <p>A is fastest at 7 h 10 min. B takes 45 min longer with lower exposure (21 vs 38). C lacks weather coverage.</p></section>
+ <section id="reports"><h2>Incident reports</h2>
+ {fetchingIncidents?<p role="status">Checking reports...</p>:<FeedStatus feed={feed}/>}
+ {incidents.map((item,i)=><article key={i}><time>{stamp(item.published_at)}</time><h3>{item.headline}</h3>
+ {item.source_url?.startsWith('https://')?<a href={item.source_url} rel="noreferrer" target="_blank">{item.publisher||'Open report'}</a>:item.publisher}</article>)}
+ </section>
+ <footer>Save a shipment to revisit the assessment later. <Link to="/auth">Plan a route</Link></footer>
+ </main>
+}

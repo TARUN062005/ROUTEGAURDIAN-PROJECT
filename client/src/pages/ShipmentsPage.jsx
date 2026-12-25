@@ -117,8 +117,10 @@ const ShipmentsPage = () => {
   const navigate = useNavigate();
   const [routes, setRoutes]   = useState([]);
   const [selected, setSelected] = useState(null);
-  const [filter, setFilter]   = useState('all');
-  const [sortBy, setSortBy]   = useState('date');
+  const [filter, setFilter] = useState(()=>sessionStorage.getItem('rg_mode_filter')||'all');
+  const confirmClear=React.useRef(null);
+  const [sortBy, setSortBy] = useState(()=>sessionStorage.getItem('rg_order')||'date');
+  useEffect(()=>{sessionStorage.setItem('rg_mode_filter',filter);sessionStorage.setItem('rg_order',sortBy);},[filter,sortBy]);
   const [, setLoading] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [shipmentToDelete, setShipmentToDelete] = useState(null);
@@ -188,7 +190,6 @@ const ShipmentsPage = () => {
   }, [fetchShipments]);
 
   const handleClear = useCallback(async () => {
-    if (!window.confirm("Are you sure you want to clear all shipment logs?")) return;
     try {
       const res = await axios.delete('/api/ai/shipments');
       if (res.data?.success) {
@@ -287,11 +288,16 @@ const ShipmentsPage = () => {
   return (
     <div className="shipment-list h-full min-w-0 flex flex-col text-white">
 
+      <dialog className="clear-dialog" ref={confirmClear} aria-labelledby="clear-title">
+        <h2 id="clear-title">Delete all shipments?</h2>
+        <p>This permanently removes every saved shipment in your account, including records hidden by filters.</p>
+        <form method="dialog"><button>Cancel</button><button onClick={handleClear}>Delete all</button></form>
+      </dialog>
       {/* Page header */}
       <div className="flex-shrink-0 px-4 sm:px-6 pt-4 sm:pt-6 pb-4">
         <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.28em] text-cyan-300 mb-1">Shipment archive</p>
+            <p className="text-xs font-black uppercase tracking-[0.28em] text-cyan-300 mb-1"></p>
             <h1 className="text-2xl sm:text-3xl font-black text-white">Shipments</h1>
             <p className="text-sm mt-0.5 text-slate-300">
               Your route history — click any shipment to reload it on the map
@@ -307,11 +313,11 @@ const ShipmentsPage = () => {
             </button>
             {routes.length > 0 && (
               <button
-                onClick={handleClear}
+                onClick={()=>confirmClear.current.showModal()}
                 className="rg-btn-danger flex items-center gap-1.5 px-3 py-2 text-xs"
               >
                 <Trash2 size={12} />
-                Clear All
+                Delete all
               </button>
             )}
           </div>
@@ -383,8 +389,8 @@ const ShipmentsPage = () => {
                 >
                   <option value="date">Date Added</option>
                   <option value="distance">Distance</option>
-                  <option value="risk">Risk Score</option>
-                  <option value="safety">Safety Score</option>
+                  <option value="risk">Risk index</option>
+                  <option value="safety">Safety index</option>
                 </select>
               </div>
             </div>
@@ -476,7 +482,7 @@ const ShipmentsPage = () => {
                           aria-label={`Load shipment ${r.origin?.split(',')[0] || ''} to ${r.destination?.split(',')[0] || ''} on map`}
                         >
                           {loadingRouteId === r.id ? <Loader2 size={12} className="animate-spin" /> : <MapPin size={12} />}
-                          Load on Map
+                          Open
                         </button>
                         <button
                           onClick={() => { setShipmentToDelete(r); setDeleteModalOpen(true); }}
@@ -500,8 +506,8 @@ const ShipmentsPage = () => {
                   <th scope="col" className="px-6 py-4">Origin & Destination</th>
                   <th scope="col" className="px-6 py-4">Mode</th>
                   <th scope="col" className="px-6 py-4">Search Date</th>
-                  <th scope="col" className="px-6 py-4 text-center">Risk Score</th>
-                  <th scope="col" className="px-6 py-4 text-center">Safety Score</th>
+                  <th scope="col" className="px-6 py-4 text-center">Risk index</th>
+                  <th scope="col" className="px-6 py-4 text-center">Safety index</th>
                   <th scope="col" className="px-6 py-4 text-right">Distance</th>
                   <th scope="col" className="px-6 py-4 text-right">Duration</th>
                   <th scope="col" className="px-6 py-4 text-center">Actions</th>
@@ -556,7 +562,7 @@ const ShipmentsPage = () => {
                         </div>
                       </td>
 
-                      {/* Risk Score */}
+                      {/* Risk index */}
                       <td className="px-6 py-4.5 text-center whitespace-nowrap">
                         <span
                           className="inline-flex items-center justify-center px-2 py-0.5 rounded-lg text-xs font-black tabular-nums"
@@ -568,7 +574,7 @@ const ShipmentsPage = () => {
                         </span>
                       </td>
 
-                      {/* Safety Score */}
+                      {/* Safety index */}
                       <td className="px-6 py-4.5 text-center whitespace-nowrap">
                         <span
                           className="inline-flex items-center justify-center px-2 py-0.5 rounded-lg text-xs font-black tabular-nums"
@@ -596,7 +602,7 @@ const ShipmentsPage = () => {
                           <button
                             onClick={() => handleOpenRoute(r)}
                             className="p-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800/80 text-cyan-400 hover:text-cyan-300 transition-all hover:scale-105 flex items-center justify-center min-w-[28px] min-h-[28px]"
-                            title="Load on Map"
+                            title="Open"
                             disabled={loadingRouteId !== null}
                           >
                             {loadingRouteId === r.id ? (

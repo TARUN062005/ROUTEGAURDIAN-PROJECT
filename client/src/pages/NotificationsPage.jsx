@@ -14,6 +14,7 @@ import API_BASE from "../lib/apiBase";
 const BASE_URL = API_BASE;
 
 const SEV_CONFIG = {
+  UNKNOWN: { icon: AlertCircle, color: "#A9BDBF", bg: "#21464F", border: "#8A9A9E" },
   CRITICAL: { icon: ShieldAlert,  color: "#FF5C7A", bg: "rgba(255,92,122,0.12)", border: "rgba(255,92,122,0.3)" },
   HIGH:     { icon: AlertTriangle, color: "#FF9F43", bg: "rgba(255,159,67,0.12)", border: "rgba(255,159,67,0.3)" },
   MODERATE: { icon: AlertCircle,   color: "#00C2FF", bg: "rgba(0,194,255,0.12)",  border: "rgba(0,194,255,0.3)"  },
@@ -74,7 +75,7 @@ const NotificationsPage = () => {
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [selectedDateRange, setSelectedDateRange] = useState("all");
 
-  const activeSev = openAlert ? (SEV_CONFIG[openAlert.severity?.toUpperCase()] || SEV_CONFIG.LOW) : null;
+  const activeSev = openAlert ? (SEV_CONFIG[openAlert.severity?.toUpperCase()] || SEV_CONFIG.UNKNOWN) : null;
   const ThreatIcon = activeSev?.icon;
 
   const handleOpenAlert = async (alert) => {
@@ -213,7 +214,7 @@ const NotificationsPage = () => {
             <p className="text-[10px] font-black uppercase tracking-[0.28em] text-[#00C2FF] mb-1">
               Intelligence Feed
             </p>
-            <h1 className="text-3xl font-black tracking-tight text-white">Global Risk Alerts</h1>
+            <h1 className="text-3xl font-black tracking-tight text-white">Risk alerts</h1>
             <p className="text-sm mt-1 text-[#9AA7B5]">
               Route assessments use reports near the selected path.
             </p>
@@ -228,6 +229,7 @@ const NotificationsPage = () => {
           </button>
         </div>
 
+        <p>Global reports may not affect your route.</p>
         {/* SECTION 1: Summary Cards */}
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-300">
           <strong>{stats.total} reports</strong>
@@ -237,7 +239,7 @@ const NotificationsPage = () => {
           ))}
         </div>
 
-        {/* SECTION 2: Filters & Search */}
+        <details className="feed-filter" open={window.innerWidth>=768}><summary>Search and filters</summary>
         <div className="bg-[#101826] border border-white/5 rounded-2xl p-5 shadow-xl space-y-4">
           <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
             
@@ -260,7 +262,7 @@ const NotificationsPage = () => {
               <div className="relative flex items-center">
                 <Filter size={13} className="absolute left-3.5 text-[#7C8A99]" />
                 <select
-                  value={selectedCategory}
+                  aria-label="Category" value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
                   className="appearance-none pl-9 pr-8 py-2.5 bg-[#0B1220] border border-white/5 rounded-xl text-xs font-bold text-white transition-all focus:outline-none focus:border-[#00C2FF] cursor-pointer"
                 >
@@ -277,7 +279,7 @@ const NotificationsPage = () => {
               <div className="relative flex items-center">
                 <Calendar size={13} className="absolute left-3.5 text-[#7C8A99]" />
                 <select
-                  value={selectedDateRange}
+                  aria-label="Date range" value={selectedDateRange}
                   onChange={(e) => setSelectedDateRange(e.target.value)}
                   className="appearance-none pl-9 pr-8 py-2.5 bg-[#0B1220] border border-white/5 rounded-xl text-xs font-bold text-white transition-all focus:outline-none focus:border-[#00C2FF] cursor-pointer"
                 >
@@ -309,9 +311,9 @@ const NotificationsPage = () => {
           </div>
         </div>
 
-        {/* SECTION 3: Alerts Grid */}
+        </details>
         {loading && alerts.length === 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="report-rows">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={`skeleton-${i}`} className="bg-[#101826] border border-white/5 rounded-2xl overflow-hidden flex flex-col h-[400px] animate-pulse">
                 <div className="h-44 bg-[#0B1220] flex items-center justify-center border-b border-white/5">
@@ -358,18 +360,18 @@ const NotificationsPage = () => {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="report-rows">
             <AnimatePresence>
               {filteredAlerts.map((n, idx) => {
                 const domain = n.source_url ? getDomain(n.source_url) : "";
                 const faviconUrl = domain ? `https://www.google.com/s2/favicons?sz=64&domain=${domain}` : null;
                 const catStyle = getCategoryBadgeStyle(n.category);
-                const sevConf = SEV_CONFIG[n.severity?.toUpperCase()] || SEV_CONFIG.LOW;
+                const sevConf = SEV_CONFIG[n.severity?.toUpperCase()] || SEV_CONFIG.UNKNOWN;
 
                 return (
                   <motion.div
                     key={`notification-${n.id || idx}-${idx}`}
-                    initial={{ opacity: 0, y: 12 }}
+                    initial={false}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -12 }}
                     transition={{ duration: 0.2, delay: Math.min(idx * 0.03, 0.3) }}
@@ -379,6 +381,8 @@ const NotificationsPage = () => {
                       borderTop: `5px solid ${sevConf.color}`,
                       boxShadow: `0 4px 20px -2px rgba(0, 0, 0, 0.4), 0 0 12px 0 ${sevConf.bg}`
                     }}
+                    role="button" tabIndex={0} aria-label={'Open report: '+n.title}
+                    onKeyDown={e=>{if(e.target===e.currentTarget&&['Enter',' '].includes(e.key)){e.preventDefault();handleOpenAlert(n);}}}
                     onClick={() => handleOpenAlert(n)}
                   >
                     {/* Cover / Icon Header */}

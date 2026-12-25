@@ -51,7 +51,6 @@ const SettingsPage = () => {
   const [removeProfileImage, setRemoveProfileImage] = useState(false);
 
   // Theme Settings
-  const [selectedTheme, setSelectedTheme] = useState('dark');
 
   // Delete account confirmation modal state
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -217,25 +216,6 @@ const SettingsPage = () => {
     }
   };
 
-  // Theme card action handlers
-  const handleThemeSelect = (themeId) => {
-    if (themeId === 'light') {
-      toast('Tactical dark theme enforced by security protocol.', {
-        icon: '🔒',
-        style: {
-          background: '#101826',
-          color: '#FF5C7A',
-          border: '1px solid rgba(255, 92, 122, 0.2)'
-        }
-      });
-      return;
-    }
-    setSelectedTheme(themeId);
-    if (themeId === 'system') {
-      toast.success('System settings synchronized');
-    }
-  };
-
   return (
     <div className="min-h-full py-8 px-4 sm:px-6 lg:px-8 bg-[#081120] text-[#F3F6FA] flex justify-center items-start">
       <div className="w-full max-w-4xl space-y-8">
@@ -280,186 +260,11 @@ const SettingsPage = () => {
 
             {/* APPEARANCE SECTION */}
             {activeSection === 'appearance' && (
-              <motion.div
-                key="appearance"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -12 }}
-                transition={{ duration: 0.15 }}
-                className="space-y-6"
-              >
-                <div className="bg-[#101826] border border-white/5 rounded-2xl p-6 sm:p-8 shadow-xl">
-                  <div>
-                    <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                      <Palette className="text-[#00C2FF]" size={18} />
-                      Theme
-                    </h2>
-                    <p className="text-sm text-[#9AA7B5] mt-1">
-                      Choose how the interface and geospatial data grids render on your machine.
-                    </p>
-                  </div>
-
-                  {/* Theme Previews Grid */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-8">
-
-                    {/* Dark Card */}
-                    <div
-                      onClick={() => handleThemeSelect('dark')}
-                      className={`relative rounded-xl border p-4 bg-[#0B1220] cursor-pointer transition-all duration-200 group flex flex-col justify-between h-48 ${
-                        selectedTheme === 'dark'
-                          ? 'border-[#00C2FF] shadow-[0_0_15px_rgba(0,194,255,0.15)]'
-                          : 'border-white/5 hover:border-white/10'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                          <Moon size={13} className="text-[#00C2FF]" /> Tactical Dark
-                        </span>
-                        {selectedTheme === 'dark' && (
-                          <span className="w-4 h-4 rounded-full bg-[#00C2FF] flex items-center justify-center text-[#081120]">
-                            <Check size={10} strokeWidth={3} />
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Mini Mockup Visual */}
-                      <div className="flex-1 mt-4 bg-[#050B15]/90 rounded-lg overflow-hidden border border-white/5 flex p-1.5 gap-1.5 select-none">
-                        <div className="w-1/4 h-full bg-[#101826]/70 rounded-md border border-white/5 flex flex-col p-1 gap-1">
-                          <div className="w-full h-1 bg-white/10 rounded" />
-                          <div className="w-3/4 h-1 bg-white/10 rounded" />
-                          <div className="w-1/2 h-1 bg-white/10 rounded" />
-                        </div>
-                        <div className="flex-1 h-full bg-[#081120] rounded-md border border-white/5 p-1.5 flex flex-col justify-between">
-                          <div className="flex gap-1">
-                            <div className="w-6 h-1.5 bg-[#00C2FF]/20 rounded border border-[#00C2FF]/30" />
-                            <div className="w-4 h-1.5 bg-white/5 rounded" />
-                          </div>
-                          {/* Route line simulation */}
-                          <div className="relative flex-1 w-full flex items-center justify-center overflow-hidden">
-                            <svg className="w-full h-8 overflow-visible" stroke="#00C2FF" strokeWidth={1} fill="none">
-                              <path d="M 5,20 C 15,5 25,35 40,10 C 50,5 65,30 85,25" />
-                              <circle cx={5} cy={20} r={1.5} fill="#00C2FF" />
-                              <circle cx={85} cy={25} r={1.5} fill="#00C2FF" />
-                            </svg>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Light Card */}
-                    <div
-                      onClick={() => handleThemeSelect('light')}
-                      className="relative rounded-xl border p-4 bg-slate-100 cursor-pointer transition-all duration-200 flex flex-col justify-between h-48 border-white/5 group"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                          <Sun size={13} className="text-slate-500" /> Day Ops
-                        </span>
-                        <span className="text-xs font-black uppercase bg-slate-300/60 text-slate-700 px-1.5 py-0.5 rounded flex items-center gap-1">
-                          <Lock size={9} /> Locked
-                        </span>
-                      </div>
-
-                      {/* Mini Mockup Visual */}
-                      <div className="flex-1 mt-4 bg-white rounded-lg overflow-hidden border border-slate-300/40 flex p-1.5 gap-1.5 select-none opacity-40">
-                        <div className="w-1/4 h-full bg-slate-100 rounded-md border border-slate-200 flex flex-col p-1 gap-1">
-                          <div className="w-full h-1 bg-slate-300 rounded" />
-                          <div className="w-3/4 h-1 bg-slate-300 rounded" />
-                          <div className="w-1/2 h-1 bg-slate-300 rounded" />
-                        </div>
-                        <div className="flex-1 h-full bg-slate-50 rounded-md border border-slate-200 p-1.5 flex flex-col justify-between">
-                          <div className="flex gap-1">
-                            <div className="w-6 h-1.5 bg-slate-300 rounded" />
-                            <div className="w-4 h-1.5 bg-slate-200 rounded" />
-                          </div>
-                          <div className="relative flex-1 w-full flex items-center justify-center overflow-hidden">
-                            <svg className="w-full h-8 overflow-visible" stroke="#475569" strokeWidth={1} fill="none">
-                              <path d="M 5,20 C 15,5 25,35 40,10 C 50,5 65,30 85,25" />
-                              <circle cx={5} cy={20} r={1.5} fill="#475569" />
-                              <circle cx={85} cy={25} r={1.5} fill="#475569" />
-                            </svg>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Hover Overlay locked tag */}
-                      <div className="absolute inset-0 bg-slate-900/90 rounded-xl opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col items-center justify-center p-3 text-center">
-                        <Lock size={16} className="text-[#FF5C7A] mb-1" />
-                        <span className="text-xs font-bold text-white uppercase tracking-wider">Tactical Standard Only</span>
-                        <span className="text-xs text-[#9AA7B5] mt-1">Dark mode required for night routing visualization.</span>
-                      </div>
-                    </div>
-
-                    {/* System Card */}
-                    <div
-                      onClick={() => handleThemeSelect('system')}
-                      className={`relative rounded-xl border p-4 bg-[#0B1220] cursor-pointer transition-all duration-200 group flex flex-col justify-between h-48 ${
-                        selectedTheme === 'system'
-                          ? 'border-[#00C2FF] shadow-[0_0_15px_rgba(0,194,255,0.15)]'
-                          : 'border-white/5 hover:border-white/10'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                          <Monitor size={13} className="text-[#00C2FF]" /> System Native
-                        </span>
-                        {selectedTheme === 'system' && (
-                          <span className="w-4 h-4 rounded-full bg-[#00C2FF] flex items-center justify-center text-[#081120]">
-                            <Check size={10} strokeWidth={3} />
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Split View Mockup */}
-                      <div className="flex-1 mt-4 rounded-lg overflow-hidden border border-white/5 flex select-none relative bg-[#050B15]">
-                        <div className="absolute inset-0 bg-[#0B1220] flex p-1.5 gap-1.5">
-                          {/* Split Diagonal Cover */}
-                          <div className="w-1/4 h-full bg-[#101826]/70 rounded-md border border-white/5 flex flex-col p-1 gap-1">
-                            <div className="w-full h-1 bg-white/10 rounded" />
-                            <div className="w-3/4 h-1 bg-white/10 rounded" />
-                          </div>
-                          <div className="flex-1 h-full bg-[#081120] rounded-md border border-white/5 p-1.5 flex flex-col justify-between">
-                            <div className="flex gap-1">
-                              <div className="w-6 h-1.5 bg-[#00C2FF]/20 rounded border border-[#00C2FF]/30" />
-                            </div>
-                            <div className="relative flex-1 w-full flex items-center justify-center overflow-hidden">
-                              <svg className="w-full h-8 overflow-visible" stroke="#00C2FF" strokeWidth={1} fill="none">
-                                <path d="M 5,20 C 15,5 25,35 40,10 C 50,5 65,30 85,25" />
-                              </svg>
-                            </div>
-                          </div>
-                        </div>
-                        {/* Right diagonal light split */}
-                        <div 
-                          className="absolute right-0 top-0 bottom-0 bg-slate-100 border-l border-slate-300 flex p-1.5 gap-1.5 overflow-hidden" 
-                          style={{ width: '45%', clipPath: 'polygon(100% 0, 0 0, 100% 100%)' }}
-                        >
-                          <div className="flex-1 h-full bg-slate-50 rounded-md border border-slate-200 p-1.5 flex flex-col justify-between items-end">
-                            <div className="w-6 h-1.5 bg-slate-300 rounded" />
-                            <svg className="w-full h-8 overflow-visible" stroke="#475569" strokeWidth={1} fill="none">
-                              <path d="M -20,20 C -10,5 0,35 15,10 C 25,5 40,30 60,25" />
-                            </svg>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                  </div>
-                </div>
-
-                {/* Info Tip Panel */}
-                <div className="rounded-xl border border-[#00C2FF]/10 bg-[#00C2FF]/5 p-5 flex items-center gap-4">
-                  <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#00C2FF]/10 border border-[#00C2FF]/20 flex-shrink-0">
-                    <CheckCircle className="text-[#00C2FF]" size={18} />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-white">Current appearance</p>
-                    <p className="text-xs text-[#9AA7B5] mt-0.5">
-                      Your RouteGuardian view uses Dark Mode by default. Light controls are disabled to protect night operations mapping contrast.
-                    </p>
-                  </div>
-                </div>
-              </motion.div>
+              <section className="passage-theme">
+                <h2>Appearance</h2>
+                <p>Dark chart theme</p>
+                <p>Light and system themes are unavailable.</p>
+              </section>
             )}
 
             {/* PROFILE INFO SECTION */}
@@ -482,7 +287,7 @@ const SettingsPage = () => {
                         Profile Details
                       </h2>
                       <p className="text-sm text-[#9AA7B5] mt-1">
-                        Update your professional details, contact information, and avatar.
+                        Update your name, contact information and photo.
                       </p>
                     </div>
 
@@ -752,7 +557,7 @@ const SettingsPage = () => {
                     {/* Suspend option */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>
-                        <h4 className="text-xs font-bold text-white">Suspend Account Profile</h4>
+                        <h4 className="text-xs font-bold text-white">Suspend account</h4>
                         <p className="text-sm text-[#9AA7B5] mt-0.5">
                           Disables your account credentials temporarily. Your data remains stored but logins will block until reactivation.
                         </p>
@@ -804,7 +609,7 @@ const SettingsPage = () => {
                           <AlertCircle size={20} />
                         </div>
                         <div>
-                          <h3 className="text-lg font-bold">Delete Account Node</h3>
+                          <h3 className="text-lg font-bold">Delete account permanently</h3>
                           <p className="text-xs text-[#9AA7B5] mt-0.5">Destructive and permanent operation.</p>
                         </div>
                       </div>
@@ -856,7 +661,7 @@ const SettingsPage = () => {
                           <Shield size={20} />
                         </div>
                         <div>
-                          <h3 className="text-lg font-bold">Suspend Account Profile</h3>
+                          <h3 className="text-lg font-bold">Suspend account</h3>
                           <p className="text-xs text-[#9AA7B5] mt-0.5">Temporary account deactivation.</p>
                         </div>
                       </div>

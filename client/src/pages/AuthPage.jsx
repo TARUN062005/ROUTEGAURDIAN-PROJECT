@@ -17,7 +17,9 @@ const ERROR_TEXT = {
 const friendlyAuthError = (raw) => {
   if (!raw) return '';
   const key = String(raw).trim().toLowerCase();
-  return ERROR_TEXT[key] || raw;
+  if(/cancel|denied/.test(key))return 'Sign-in was cancelled. Choose a provider to try again.';
+  if(/redirect|config|mismatch/.test(key))return 'This provider is configured incorrectly. Try the other provider or contact support.';
+  return ERROR_TEXT[key] || 'Sign-in was blocked. Check your browser permissions or try another provider.';
 };
 
 const AuthPage = () => {
@@ -52,6 +54,12 @@ const AuthPage = () => {
     }
   };
 
+  useEffect(()=>{
+    if(!submitting)return;
+    const timer=setTimeout(()=>{setSubmitting(null);setErrorMessage('Connection timed out. Try signing in again.');},20000);
+    return ()=>clearTimeout(timer);
+  },[submitting]);
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#060B18] flex flex-col items-center justify-center space-y-6">
@@ -65,13 +73,10 @@ const AuthPage = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#030712] relative overflow-hidden flex flex-col justify-center items-center p-6 text-[#F1F5F9] font-sans">
+    <div className="min-h-screen auth-port relative overflow-hidden flex flex-col justify-center items-center p-6 text-[#F1F5F9] font-sans">
       {/* Background gradients */}
-      <div className="absolute top-[-30%] left-[-30%] w-[80%] h-[80%] bg-cyan-500/10 rounded-full blur-[140px] pointer-events-none" />
-      <div className="absolute bottom-[-30%] right-[-30%] w-[80%] h-[80%] bg-blue-600/10 rounded-full blur-[140px] pointer-events-none" />
       
       {/* Grid pattern */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#0f172a_1px,transparent_1px),linear-gradient(to_bottom,#0f172a_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_50%,#000_70%,transparent_100%)] opacity-35 pointer-events-none" />
 
       {/* Main card */}
       <motion.div 

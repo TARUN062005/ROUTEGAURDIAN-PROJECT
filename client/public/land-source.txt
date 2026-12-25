@@ -1,0 +1,1 @@
+Coasts derived from Natural Earth public-domain 1:110m land, https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/ via nvkelso/natural-earth-vector geojson/ne_110m_land.geojson. Projected to a 2:1 texture for RouteGuardian.

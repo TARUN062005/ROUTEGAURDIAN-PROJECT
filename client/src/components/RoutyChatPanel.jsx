@@ -1,3 +1,4 @@
+import SlotBar from './SlotBar';
 import { completionText, displayTurns } from '../lib/chatDisplay';
 import { saveRouteToHistory } from '../lib/routeHistory';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
@@ -367,7 +368,7 @@ const MessageBubble = ({ msg, onPortSelect, onModeSelect, onResolveConfirm, onDa
           {onModeSelect && MODE_OPTS.map(({ value, label, Icon, color }) => (
             <button key={value} onClick={() => onModeSelect?.(value)}
               className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all hover:scale-105"
-              style={{ background: `${color}18`, color, border: `1px solid ${color}40` }}>
+              style={{ background: `${color}18`, color: "var(--sounding)", border: "1px solid var(--rule)" }}>
               <Icon size={12} />
               {label}
             </button>
@@ -457,12 +458,28 @@ const MessageBubble = ({ msg, onPortSelect, onModeSelect, onResolveConfirm, onDa
 };
 
 // ── MAIN PANEL ────────────────────────────────────────────────────────────────
-const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSaved }) => {
+const RoutyChatPanel = ({ onPlan, jobIds, isOpen, onClose, onRouteGenerated, onRouteSaved }) => {
   const [messages, setMessages] = useState([WELCOME]);
   const [input, setInput] = useState('');
   const selectedPlace = useRef(null);
+  const cancel=useRef(null);
+  useEffect(()=>{
+    if(!isOpen)return;
+    const view=window.visualViewport;
+    const resize=()=>document.documentElement.style.setProperty('--keyboard-height',(view?.height||innerHeight)+'px');
+    resize();
+    view?.addEventListener('resize',resize);
+    return ()=>view?.removeEventListener('resize',resize);
+  },[isOpen]);
   const sending = useRef(false);
   const [stage,setStage] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  useEffect(() => {
+    if (!cooldown) return;
+    const timer = setTimeout(() => setCooldown(seconds => Math.max(0, seconds - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
   const [isThinking, setIsThinking] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState('');
@@ -589,7 +606,8 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
 
   const handleSend = useCallback(async (text, override = {}) => {
     const cmd = (text || input).trim();
-    if (!cmd || isThinking || sending.current) return;
+    if (!cmd || isThinking || cooldown || sending.current) return;
+    cancel.current=new AbortController();
     sending.current=true;
 
     setInput('');
@@ -612,7 +630,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
         selectedPlace:selectedPlace.current?.display_name===cmd?selectedPlace.current:undefined,
         state: stateToSend,
       }, {
-        withCredentials:true, timeout:60000, responseType:'text',
+        signal:cancel.current.signal, withCredentials:true, timeout:60000, responseType:'text',
         headers:{Accept:'application/x-ndjson'},
         onDownloadProgress:({event})=>{
           const line=event?.target?.responseText?.trim().split('\n').at(-1);
@@ -686,12 +704,15 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
 
       await saveStateToServer(updatedState, finalMessages, aiHistory);
     } catch (err) {
-      console.error('[RoutyChatPanel] Chat error:', err.message);
+      if(axios.isCancel(err)){setInput(cmd);setMessages(messages);return;}
 
       const wait = Number(err.response?.headers?.['retry-after']);
+      if (err.response?.status === 429) setCooldown(Number.isFinite(wait) && wait > 0 ? Math.ceil(wait) : 60);
       const reason = err.response?.status===429
-        ? (wait ? 'Try again in '+wait+' seconds.' : 'Too many requests. Please wait a minute.')
+        ? 'Too many requests. You can continue in the planner.'
         : err.response?.status===401 ? 'Sign in again to continue.'
+        : err.response?.status===503 ? 'Routy is unavailable. Use the planner to continue.'
+        : !navigator.onLine ? 'You are offline. Your message is ready to resend.'
         : 'No reply received. Check saved shipments before retrying a confirmation.';
       setMessages([...updatedMessages,{id:newId+1,role:'ai',text:reason}]);
       setInput(cmd);
@@ -701,7 +722,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
       setIsThinking(false);
       setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 300);
     }
-  }, [jobIds, input, isThinking, convState, convHistory, messages, onRouteGenerated, onClose, onRouteSaved, saveStateToServer]);
+  }, [jobIds, input, cooldown, isThinking, convState, convHistory, messages, onRouteGenerated, onClose, onRouteSaved, saveStateToServer]);
 
   const handlePortSelect = useCallback((portName, field) => {
     const stateOverride = field === 'origin' ? { origin: portName } : { destination: portName };
@@ -858,20 +879,11 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
     <AnimatePresence>
       {isOpen && (
         <>
-          {/* Backdrop */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 0.6 }}
-            exit={{ opacity: 0 }}
-            className="absolute inset-0 z-[4000] bg-black/60"
-            onClick={onClose}
-          />
-
           {/* Panel */}
           <motion.div
-            initial={{ x: '100%', opacity: 0 }}
+            initial={{ x: -12, opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
-            exit={{ x: '100%', opacity: 0 }}
+            exit={{ x: -12, opacity: 0 }}
             transition={{ duration: 0.23, ease: [0.22, 0.8, 0.26, 1] }}
             role="dialog" aria-label="Routy" className="rg-chat absolute right-0 top-0 bottom-0 z-[4010] flex flex-col"
             style={{ width: 'min(460px, 100%)', background: '#0B1220', borderLeft: '1px solid rgba(148,163,184,0.12)' }}
@@ -959,6 +971,8 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
             </div>
 
             {/* State progress */}
+            <SlotBar state={convState} edit={patch=>setConvState(current=>({...current,...patch}))}
+              plan={()=>onPlan(convState)} busy={isThinking} cancel={()=>cancel.current?.abort()}/>
             {convState.mode && <details className="rg-progress">
               <summary>{{ sea: 'Sea', ship: 'Sea', air: 'Air', truck: 'Road', road: 'Road' }[convState.mode] || 'Shipment'} · {!convState.origin ? 'Enter origin' : !convState.destination ? 'Enter destination' : 'View details'}</summary>
               <StateProgress state={convState} />
@@ -978,7 +992,8 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
                 />
               ))}
 
-              {!isThinking && convState.currentStep==='confirm' && messages.at(-1)?.text?.includes('to calculate and save') && (
+              {cooldown > 0 && <p role="timer">Retry in {cooldown} s</p>}
+              {!cooldown && !isThinking && convState.currentStep==='confirm' && convState.origin && convState.destination && convState.mode && (
                 <button className="rg-action" onClick={()=>handleSend('confirm')}>Calculate and save</button>
               )}
               {isThinking && (
@@ -1033,7 +1048,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
             {/* Autocomplete Suggestions Picker */}
             {showSuggestions && suggestions.length > 0 && (
               <div className="mx-3 mb-2 bg-[#111A2E] border border-slate-800 rounded-xl max-h-[160px] overflow-y-auto overflow-x-hidden shadow-2xl relative z-[4020] divide-y divide-slate-800/40 animate-fade-in">
-                {suggestions.map((place, idx) => {
+                {suggestions.slice(0,5).map((place, idx) => {
                   const displayName = place.display_name || place.name || 'Unknown Location';
                   return (
                     <button
@@ -1086,7 +1101,7 @@ const RoutyChatPanel = ({ jobIds, isOpen, onClose, onRouteGenerated, onRouteSave
                 {/* Send */}
                 <button
                   aria-label="Send message" onClick={() => handleSend()}
-                  disabled={!input.trim() || isThinking}
+                  disabled={!input.trim() || isThinking || !!cooldown}
                   className="w-10 h-10 rounded-lg flex items-center justify-center transition-all flex-shrink-0"
                   style={{
                     background: input.trim() && !isThinking ? '#00C2FF' : '#213249',

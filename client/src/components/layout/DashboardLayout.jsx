@@ -17,7 +17,7 @@ const NAV_H = 64;
 
 const NAV_ITEMS = [
   { to: "/dashboard",  icon: LayoutDashboard, label: "Route map",  exact: true  },
-  { to: "/notifications", icon: AlertTriangle, label: "Risk Alerts", exact: true },
+  { to: "/notifications", icon: AlertTriangle, label: "Risk alerts", exact: true },
   { to: "/shipments",  icon: Package,          label: "Shipments",  exact: true  },
 ];
 
@@ -26,7 +26,7 @@ const DashboardLayout = () => {
   const location  = useLocation();
 
 
-  const [collapsed, setCollapsed]                   = useState(false);
+  const [collapsed, setCollapsed]                   = useState(true);
   const [openPath, setOpenPath] = useState(null);
   const isProfileOpen = openPath === location.pathname;
   const [failedImage, setFailedImage] = useState(null);
@@ -149,7 +149,7 @@ const DashboardLayout = () => {
   const pageTitle =
     location.pathname === "/dashboard"   ? "Route map" :
     location.pathname === "/shipments"   ? "Shipments"       :
-    location.pathname === "/notifications" ? "Risk Alerts"   :
+    location.pathname === "/notifications" ? "Risk alerts"   :
     location.pathname === "/settings"    ? "Settings"        :
     location.pathname === "/profile"     ? "Profile"         :
     location.pathname.replace("/", "").replaceAll("-", " ");
@@ -243,7 +243,7 @@ const DashboardLayout = () => {
             {NAV_ITEMS.map(({ to, icon: Icon, label }) => {
               const isActive =
                 label === "Dashboard"  && location.pathname === "/dashboard"    ? true :
-                label === "Risk Alerts"&& location.pathname === "/notifications" ? true :
+                label === "Risk alerts"&& location.pathname === "/notifications" ? true :
                 label === "Shipments"  && location.pathname === "/shipments"    ? true :
                 false;
 
@@ -304,6 +304,9 @@ const DashboardLayout = () => {
           </button>
         </div>
       </aside>
+      {isMobile && <nav className="bottom-bar" aria-label="Workspace">
+        {NAV_ITEMS.map(({icon:Icon,to,label})=><Link key={to} to={to} aria-current={location.pathname===to?'page':undefined}><Icon size={19}/>{label}</Link>)}
+      </nav>}
 
       {/* ══ CONTENT WRAPPER ══ */}
       <div
@@ -352,10 +355,10 @@ const DashboardLayout = () => {
           <div className="flex items-center gap-2 flex-shrink-0">
             {isDashboard && (
               <button
-                onClick={() => window.dispatchEvent(new CustomEvent("toggleNewRoute"))}
+                aria-label="New Route" onClick={() => window.dispatchEvent(new CustomEvent("toggleNewRoute"))}
                 className="rg-btn-primary flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 text-sm flex-shrink-0 whitespace-nowrap"
               >
-                <Navigation size={14} /> New Route
+                <Navigation size={14} /> New<span className="min-[360px]:inline hidden">Route</span>
               </button>
             )}
 

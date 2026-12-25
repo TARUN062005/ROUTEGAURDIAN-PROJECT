@@ -43,7 +43,7 @@ const LocationInput = ({ placeholder, dotColor, query, setQuery, results, search
         <input
           type="text"
           value={query}
-          placeholder={placeholder}
+          aria-label={placeholder} placeholder={placeholder}
           onChange={e => setQuery(e.target.value)}
           onFocus={() => setActiveDropdown(slot)}
           onBlur={onBlur}
@@ -68,7 +68,7 @@ const LocationInput = ({ placeholder, dotColor, query, setQuery, results, search
             className="absolute top-[calc(100%+5px)] left-0 right-0 rounded-2xl overflow-hidden z-[2000]"
             style={{ background: 'var(--card)', border: '1px solid var(--border)', boxShadow: '0 8px 32px rgba(0,0,0,0.45)' }}
           >
-            {results.map((loc, i) => {
+            {results.slice(0,5).map((loc, i) => {
               const isPort    = loc._isPort;
               const isAirport = loc._isAirport;
               const firstName = loc.display_name.split(',')[0];
@@ -220,7 +220,7 @@ export const ShipmentCreationFlow = ({
   freightMode     = 'ship',
   onLocationSelect,
   onClearRoute,
-  initialSource   = null,
+  draft, initialSource   = null,
   initialDest     = null,
 }) => {
   const labels   = LABELS[freightMode] || LABELS.truck;
@@ -233,8 +233,8 @@ export const ShipmentCreationFlow = ({
   const mkSlot = () => ({ query: '', results: [], searching: false, selected: null, slotState: null, error: null });
 
   const slotFor = place => ({ ...mkSlot(), selected: place, query: place?.display_name?.split(',')[0] || '' });
-  const [src, setSrc] = useState(() => slotFor(initialSource));
-  const [dst, setDst] = useState(() => slotFor(initialDest));
+  const [src, setSrc] = useState(() => initialSource?slotFor(initialSource):{...mkSlot(),query:draft?.origin||''});
+  const [dst, setDst] = useState(() => initialDest?slotFor(initialDest):{...mkSlot(),query:draft?.destination||''});
   const [activeDropdown, setActiveDropdown] = useState(null);
 
   const setSlot = (which, patch) => {
@@ -633,7 +633,7 @@ export const ShipmentCreationFlow = ({
           boxShadow: isSearchDisabled ? 'none' : '0 4px 12px rgba(0,194,255,0.25)',
         }}
       >
-        SEARCH ROUTE
+        Compare routes
       </button>
     </div>
   );

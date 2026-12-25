@@ -1,5 +1,7 @@
+import PassageStrip from '../components/PassageStrip';
 import {mapModeName} from '../lib/modeLabel';
-import { routeColors, routeLabel } from '../lib/routeOptions';
+import Comparison from '../components/Comparison';
+import { letter,stamp } from '../lib/routeOptions';
 import DataSources from '../components/DataSources';
 import RouteDesk from '../components/RouteDesk';
 import { useAuth } from '../lib/auth/hooks/useAuth';
@@ -15,7 +17,7 @@ import { normalizeTransportMode, modeToFreight, modeToVehicle, modeSummaryLabel 
 import {
   Anchor, Plane, Truck,
   CloudRain, Wind, Sun, Zap, AlertTriangle,
-  CheckCircle, ChevronDown, ChevronUp, ExternalLink, X,
+  ChevronDown, ChevronUp, ExternalLink, X,
   Play, Square, Clock, Activity,
   Bot, History, Trash2, ChevronRight, Radio, Newspaper,
 } from 'lucide-react';
@@ -96,7 +98,7 @@ const MyRoutesSection = ({ routes, onLoad, onClear, isExpanded, onToggle }) => {
       >
         <div className="flex items-center gap-2">
           <History size={12} style={{ color: 'var(--secondary-accent)' }} />
-          <span className="text-xs font-bold" style={{ color: '#F9FAFB' }}>My Routes</span>
+          <span className="text-xs font-bold" style={{ color: '#F9FAFB' }}>Recent shipments</span>
           <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black" style={{ background: 'rgba(124,58,237,0.2)', color: 'var(--secondary-accent)' }}>
             {routes.length}
           </span>
@@ -125,7 +127,7 @@ const MyRoutesSection = ({ routes, onLoad, onClear, isExpanded, onToggle }) => {
             className="overflow-hidden"
           >
             <div className="space-y-1.5 mt-1">
-              {routes.slice(0, 8).map((r, idx) => {
+              {routes.slice(0, 3).map((r, idx) => {
                 const ModeIcon = MODE_ICONS[r.mode] || Anchor;
                 const modeColor = MODE_COLORS[r.mode] || ACCENT;
                 const sev = r.severity;
@@ -177,6 +179,24 @@ const MyRoutesSection = ({ routes, onLoad, onClear, isExpanded, onToggle }) => {
 };
 
 // ── DATA TRANSPARENCY STATUS WIDGET ──────────────────────────────────────────
+function SheetGrip() {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <motion.button
+      type="button" className="sheet-grip" aria-expanded={expanded}
+      aria-label={expanded ? 'Restore map size' : 'Expand route panel'}
+      drag="y" dragConstraints={{top:0, bottom:0}} dragElastic={0.18}
+      dragTransition={{bounceStiffness:460, bounceDamping:36}}
+      onDragEnd={(_, {offset}) => {
+        if (Math.abs(offset.y) > 20) setExpanded(offset.y < 0);
+      }}
+      onTap={() => setExpanded(value => !value)}
+    >
+      <span aria-hidden="true" />
+    </motion.button>
+  );
+}
+
 const Dashboard = () => {
   const { user } = useAuth();
   const queueKey = user?.id ? 'rg_pending_shipments:' + user.id : null;
@@ -184,7 +204,7 @@ const Dashboard = () => {
   const [selectedSource, setSelectedSource]     = useState(null);
   const [selectedDest, setSelectedDest]         = useState(null);
   const [retryRisk,setRetryRisk] = useState(0);
-  const [syncState,setSyncState] = useState('');
+  const [saveStates, setSaveStates] = useState({});
   const [departure,setDeparture] = useState('');
   const [freightMode, setFreightMode]           = useState('ship');
   const [allRoutes, setAllRoutes]               = useState([]);
@@ -205,7 +225,17 @@ const Dashboard = () => {
   const [replayingShipment, setReplayingShipment] = useState(null);
   const [centerMapTo, setCenterMapTo]           = useState(null);
   const [originalAnalysis, setOriginalAnalysis] = useState(null);
-  const [isMissionControlOpen, setIsMissionControlOpen] = useState(false);
+  const [isMissionControlOpen, setIsMissionControlOpen] = useState(true);
+  const [cursor,setCursor]=useState(null);
+  const [draft,setDraft]=useState(null);
+  const openDraft=state=>{
+    handleClearRoute();
+    setDraft(state);
+    setFreightMode(modeToFreight(normalizeTransportMode(state.mode))||freightMode);
+    setDeparture(state.date && state.time ? state.date+'T'+state.time : '');
+    setShowRouty(false);
+    setIsMissionControlOpen(true);
+  };
   const [activeNewsModal, setActiveNewsModal] = useState(null);
   const [modalContent, setModalContent] = useState('');
   const [modalContentLoading, setModalContentLoading] = useState(false);
@@ -253,11 +283,14 @@ const Dashboard = () => {
     }
   }, [originalAnalysis]);
 
-  const savedShipmentKeyRef = useRef('');
+
 
   const [track,setTrack] = useState(null);
   const activeRoute    = allRoutes[activeRouteIndex] || allRoutes[0];
   const intel          = activeRoute?.intelligence;
+  const saveKey = selectedSource && selectedDest && activeRoute ? `${departure}-${queueKey}-${activeRouteIndex}-${selectedSource.lat}-${selectedSource.lon ?? selectedSource.lng}-${selectedDest.lat}-${selectedDest.lon ?? selectedDest.lng}-${freightMode}-${intel?.assessment?.assessmentId || activeRoute.distance}` : null;
+  const syncState = saveStates[saveKey];
+  const saved = syncState === 'Saved' || syncState === 'Already saved';
   const currentReport  = intel?.aiReport || parsedOriginalReport;
 
 
@@ -417,6 +450,9 @@ const Dashboard = () => {
       let didSyncAny = false;
 
       for (const item of pendingQueue) {
+        const setSyncState = status => {
+          if (item.saveKey) setSaveStates(prev => ({ ...prev, [item.saveKey]: status }));
+        };
         let success = false;
         let retries = 3;
 
@@ -522,10 +558,8 @@ const Dashboard = () => {
   const saveShipment = () => {
     if (!queueKey) return toast.error('Sign in again before saving.');
     if (selectedSource && selectedDest && activeRoute && intel && !intel.loading && !replayingShipment && !originalAnalysis) {
-      const key = `${queueKey}-${activeRouteIndex}-${selectedSource.lat}-${selectedSource.lon || selectedSource.lng}-${selectedDest.lat}-${selectedDest.lon || selectedDest.lng}-${freightMode}`;
-      if (savedShipmentKeyRef.current !== key) {
-        savedShipmentKeyRef.current = key;
-
+      if (syncState === 'Save failed') return syncPendingShipments();
+      if (!syncState) {
         const queueAndSaveShipment = async () => {
           try {
             console.log('[Dashboard] Queuing shipment save...');
@@ -543,14 +577,18 @@ const Dashboard = () => {
 
             const pendingQueue = JSON.parse(localStorage.getItem(queueKey) || '[]');
             const tempId = `temp-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-            const pendingItem = { tempId, payload, timestamp: Date.now(), attempts: 0 };
+            if (pendingQueue.some(item => item.saveKey === saveKey)) {
+              await syncPendingShipments();
+              return;
+            }
+            const pendingItem = { tempId, saveKey, payload, timestamp: Date.now(), attempts: 0 };
             pendingQueue.push(pendingItem);
             localStorage.setItem(queueKey, JSON.stringify(pendingQueue));
 
-            setSyncState('Queued');
+            setSaveStates(prev => ({ ...prev, [saveKey]: 'Waiting to sync' }));
             await syncPendingShipments();
           } catch (err) {
-            savedShipmentKeyRef.current = '';
+
             toast.error('Unable to queue shipment.');
             console.warn('[Dashboard] Failed to queue shipment:', err.message);
           }
@@ -567,9 +605,9 @@ const Dashboard = () => {
         const origCoords = coords[0];
         const destCoords = coords[coords.length - 1];
         if (selectedSource && selectedDest) {
-          const sourceMatches = Math.abs(selectedSource.lat - origCoords[1]) < 0.001 && 
+          const sourceMatches = Math.abs(selectedSource.lat - origCoords[1]) < 0.001 &&
                                 Math.abs((selectedSource.lon || selectedSource.lng) - origCoords[0]) < 0.001;
-          const destMatches = Math.abs(selectedDest.lat - destCoords[1]) < 0.001 && 
+          const destMatches = Math.abs(selectedDest.lat - destCoords[1]) < 0.001 &&
                               Math.abs((selectedDest.lon || selectedDest.lng) - destCoords[0]) < 0.001;
           if (!sourceMatches || !destMatches) {
             setReplayingShipment(null);
@@ -582,13 +620,20 @@ const Dashboard = () => {
 
   const vehicleMode = freightMode;
 
+  const comparisonRequest = useRef(null);
+  useEffect(() => () => comparisonRequest.current?.abort(), []);
+
   const handleRouteData = useCallback(async ({ allRoutes: routes, activeRouteIndex: idx }) => {
+    comparisonRequest.current?.abort();
+    setAiRecLoading(false);
     setAllRoutes(routes || []);
     if (idx != null) setSummaryHidden(false);
     if (idx != null) setActiveRouteIndex(idx);
     setAiRec(null);
     // AI route comparison (only when 2+ routes available)
     if (routes?.length >= 2 && routes.every(r=>Number.isFinite(r.intelligence?.riskScore))) {
+      const request = new AbortController();
+      comparisonRequest.current = request;
       try {
         setAiRecLoading(true);
         const res = await axios.post('/api/ai/routes/compare', {
@@ -599,19 +644,23 @@ const Dashboard = () => {
             intelligence: {riskScore:r.intelligence.riskScore,assessment:r.intelligence.assessment,
               outlook:{traffic:r.intelligence.outlook?.traffic}},
           })),
-        });
-        if (res.data?.success) setAiRec(res.data.recommendation);
+        }, { signal: request.signal });
+        if (!request.signal.aborted && res.data?.success) setAiRec(res.data.recommendation);
       } catch {
         // silently fail
       } finally {
-        setAiRecLoading(false);
+        if (!request.signal.aborted) setAiRecLoading(false);
       }
     }
   }, []);
 
   const handleClearRoute = useCallback(() => {
     setChatPlan(null);
-    setSelectedSource(null);
+    setSelectedSource(null);setDraft(null);
+    comparisonRequest.current?.abort();
+    setAiRec(null);
+    setAiRecLoading(false);
+    setIsMissionControlOpen(true);
     setSelectedDest(null);
     setAllRoutes([]);
     setActiveRouteIndex(0);
@@ -644,7 +693,7 @@ const Dashboard = () => {
     setReplayingShipment(null);
     setOriginalAnalysis(null);
     setChatPlan({source,destination,vehicle,routes});
-    setSelectedSource(source);
+    setSummaryHidden(false);setSelectedSource(source);
     setSelectedDest(destination);
     setShowRouty(false);
     setIsMissionControlOpen(false);
@@ -738,6 +787,14 @@ const Dashboard = () => {
           className="rg-results h-full flex flex-col flex-shrink-0 overflow-hidden max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-[1500] max-lg:w-[min(380px,92vw)] max-lg:shadow-2xl"
           style={{ width: 380, maxWidth: '100%', background: SURFACE, borderRight: `1px solid ${SURFACE_BORDER}` }}
         >
+          <div className="passage-stamp"><SheetGrip/>{originalAnalysis?'Saved assessment, '+stamp(originalAnalysis.assessment?.assessedAt):'Preview'}
+            <button onClick={()=>setIsMissionControlOpen(true)}>Edit route</button></div>
+          <div className="route-save">
+                  {selectedSource && selectedDest && intel && !intel.loading && !intel.error && !replayingShipment && !originalAnalysis && (
+                    <button type="button" disabled={!!syncState && syncState !== 'Save failed'} onClick={saveShipment} className="w-full rounded-xl bg-cyan-700 py-2 text-sm font-semibold text-white">{(saved ? syncState+' route ' : syncState==='Save failed' ? 'Retry saving route ' : 'Save route ')+letter(activeRouteIndex)}</button>
+                  )}
+                  {syncState && !saved && <p role="status">{syncState}</p>}
+          </div>
           {/* Scrollable content */}
           <div className="flex-1 overflow-y-auto">
             <AnimatePresence mode="wait">
@@ -786,84 +843,24 @@ const Dashboard = () => {
                         <span className="text-[9px] font-black uppercase text-cyan-400">Original Shipment Details</span>
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-[10px] leading-relaxed">
-                        <div>Cargo: <span className="text-slate-200 font-bold">{originalAnalysis.cargo || 'General Cargo'}</span></div>
-                        <div>Priority: <span className="text-slate-200 font-bold capitalize">{originalAnalysis.priority || 'Standard'}</span></div>
-                        <div>Ship Date: <span className="text-slate-200 font-bold">{originalAnalysis.date || 'ASAP'}</span></div>
-                        <div>Time: <span className="text-slate-200 font-bold">{originalAnalysis.time || '12:00'}</span></div>
+                        <div>Cargo: <span className="text-slate-200 font-bold">{originalAnalysis.cargo || 'Not supplied'}</span></div>
+                        <div>Priority: <span className="text-slate-200 font-bold capitalize">{originalAnalysis.priority || 'Not supplied'}</span></div>
+                        <div>Ship Date: <span className="text-slate-200 font-bold">{originalAnalysis.date || 'Not supplied'}</span></div>
+                        <div>Time: <span className="text-slate-200 font-bold">{originalAnalysis.time || 'Not supplied'}</span></div>
                       </div>
                     </div>
                   )}
 
                   {replayingShipment && (
                     <button className="rg-action" onClick={()=>{
-                      setChatPlan(null);
+                      setDeparture('');setChatPlan(null);
                       setReplayingShipment(null);
                       setOriginalAnalysis(null);
-                    }}>Compare current routes</button>
+                    }}>Reassess now</button>
                   )}
-                  <div className="space-y-1.5 mt-2">
-                    {allRoutes.slice(0, 3).map((route, idx) => {
-                      const isActive = idx === activeRouteIndex;
-                      return (
-                        <motion.button
-                          key={idx}
-                          whileHover={{ scale: 1.01 }}
-                          whileTap={{ scale: 0.99 }}
-                          aria-pressed={isActive}
-                          onClick={() => setActiveRouteIndex(idx)}
-                          className="w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all"
-                          style={{
-                            border: isActive ? '1px solid rgba(0,194,255,0.45)' : `1px solid ${SURFACE_BORDER}`,
-                            background: isActive ? 'rgba(0,194,255,0.08)' : 'rgba(15,23,42,0.9)',
-                          }}
-                        >
-                          <div className="w-1 h-8 rounded-full flex-shrink-0" style={{ background: routeColors[idx] }} />
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-semibold text-white">
-                              {routeLabel(idx,!!replayingShipment)}
-
-                            </p>
-                            {freightMode==='air' && !replayingShipment && <span className="text-xs text-slate-300">Estimated air corridor - 900 km/h assumed</span>}
-                            {freightMode==='ship' && !replayingShipment && <span className="text-xs text-slate-300">Sea estimate - 14 knots assumed</span>}
-                            <div className="flex items-baseline gap-2">
-                              {freightMode === 'ship' ? (
-                                <>
-                                  <span className="text-base font-black" style={{ color: isActive ? '#F9FAFB' : '#9CA3AF' }}>
-                                    {(route.duration / 86400).toFixed(1)}
-                                  </span>
-                                  <span className="text-[10px] font-semibold text-slate-500">days</span>
-                                </>
-                              ) : freightMode === 'air' ? (
-                                <>
-                                  <span className="text-base font-black" style={{ color: isActive ? '#F9FAFB' : '#9CA3AF' }}>
-                                    {(route.duration / 3600).toFixed(1)}
-                                  </span>
-                                  <span className="text-[10px] font-semibold text-slate-500">hrs</span>
-                                </>
-                              ) : (
-                                <>
-                                  <span className="text-base font-black" style={{ color: isActive ? '#F9FAFB' : '#9CA3AF' }}>
-                                    {(route.duration / 60).toFixed(0)}
-                                  </span>
-                                  <span className="text-[10px] font-semibold text-slate-500">min</span>
-                                </>
-                              )}
-                              <span style={{ color: 'rgba(148,163,184,0.35)' }}>·</span>
-                              <span className="text-xs font-semibold text-slate-400">
-                                {(route.distance / 1000).toFixed(route.distance<10000?1:0)} km
-                              </span>
-                            </div>
-                          </div>
-                          {isActive && <CheckCircle size={14} style={{ color: ACCENT }} className="flex-shrink-0" />}
-                        </motion.button>
-                      );
-                    })}
-                  </div>
-
-                  {selectedSource && selectedDest && intel && !intel.loading && !intel.error && !replayingShipment && !originalAnalysis && (
-                    <button type="button" onClick={saveShipment} className="w-full rounded-xl bg-cyan-700 py-2 text-sm font-semibold text-white">Save shipment</button>
-                  )}
-                  {syncState && <p role="status">{syncState}</p>}
+                  <Comparison routes={allRoutes} index={activeRouteIndex} select={setActiveRouteIndex} rec={aiRec}
+                    replay={!!replayingShipment} mode={freightMode}/>
+                  <button className="evidence-action" onClick={()=>setShowRiskPanel(true)}>Inspect evidence</button>
                   {intel?.error && <button className="rg-action" onClick={()=>setRetryRisk(n=>n+1)}>Retry assessment</button>}
                   <Outlook intel={activeRoute?.intelligence} setTrack={setTrack} />
                   {/* Simulation controls */}
@@ -872,9 +869,9 @@ const Dashboard = () => {
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <span className={`w-1.5 h-1.5 rounded-full ${isNavigating ? 'bg-emerald-500 animate-pulse shadow-[0_0_8px_#10b981]' : 'bg-slate-600'}`} />
-                          <span className="text-[9px] font-black uppercase tracking-wider text-slate-450">MISSION TELEMETRY</span>
+                          <span className="text-[9px] font-black uppercase tracking-wider text-slate-450">Simulated position</span>
                         </div>
-                        <span className="text-[9px] font-black text-cyan-400 uppercase tracking-widest">{isNavigating ? 'RUNNING' : 'STANDBY'}</span>
+                        <span className="text-[9px] font-black text-cyan-400 uppercase tracking-widest">{isNavigating ? 'Playing' : 'Paused'}</span>
                       </div>
 
                       <div className="flex items-center gap-2.5">
@@ -900,7 +897,7 @@ const Dashboard = () => {
                             setSimResetToken(t => t + 1);
                           }}
                           className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 transition-all border border-slate-800 bg-slate-900/60 hover:bg-slate-805 hover:border-slate-700 shadow-md"
-                          title="Reset Telemetry to Start"
+                          title="Reset simulation"
                         >
                           <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" className="text-slate-400">
                             <rect x="4" y="4" width="16" height="16" rx="2" />
@@ -989,7 +986,7 @@ const Dashboard = () => {
                           </span>
                         </div>
                         <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-3 flex flex-col justify-center">
-                          <span className="text-[9px] font-bold uppercase text-slate-500 mb-0.5">Safety Score</span>
+                          <span className="text-[9px] font-bold uppercase text-slate-500 mb-0.5">Safety index</span>
                           <span className="text-base font-black text-white">
                             {formatScore(intel.safetyScore) != null
                               ? `${formatScore(intel.safetyScore)} / 100`
@@ -1377,7 +1374,7 @@ const Dashboard = () => {
                               if (news.location && news.location.length >= 2) {
                                 setCenterMapTo([news.location[0], news.location[1]]);
                               }
-                              window.dispatchEvent(new CustomEvent('open-news-modal', { 
+                              window.dispatchEvent(new CustomEvent('open-news-modal', {
                                 detail: {
                                   title: news.headline,
                                   source_url: news.source_url,
@@ -1388,7 +1385,7 @@ const Dashboard = () => {
                                   severity: severity,
                                   confidence: news.confidence,
                                   intensity: news.intensity
-                                } 
+                                }
                               }));
                             }}
                           >
@@ -1454,21 +1451,13 @@ const Dashboard = () => {
       <AnimatePresence>
         {isMissionControlOpen && (
           <>
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 0.6 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsMissionControlOpen(false)}
-              className="absolute inset-0 bg-black/60 z-[4000]"
-            />
             {/* Drawer */}
             <motion.div
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ duration: .22, ease: [.22,.8,.3,1] }}
-              role="dialog" aria-label="Create route" className="rg-create absolute left-0 top-0 h-full z-[4010] flex flex-col overflow-hidden rg-sidebar"
+              role="region" aria-label="Create route" className="rg-create absolute left-0 top-0 h-full z-[4010] flex flex-col overflow-hidden rg-sidebar"
               style={{
                 width: 380,
                 background: '#0B1220',
@@ -1478,8 +1467,8 @@ const Dashboard = () => {
             >
               {/* Header */}
               <div className="p-4 flex items-center justify-between" style={{ borderBottom: `1px solid ${SURFACE_BORDER}` }}>
+                <SheetGrip/>
                 <div>
-
                   <h2 className="text-xl font-semibold text-white">Plan a route</h2>
                 </div>
                 <button
@@ -1495,7 +1484,7 @@ const Dashboard = () => {
                 <div className="px-4 pt-4 pb-3 flex-shrink-0" style={{ borderBottom: `1px solid ${SURFACE_BORDER}` }}>
                   <div className="flex items-center justify-between mb-2">
                     <p className="text-[9px] font-black uppercase tracking-widest" style={{ color: '#6B7280' }}>
-                      Freight Mode
+                      Mode
                     </p>
                     <button
                       onClick={() => { setShowRouty(true); setIsMissionControlOpen(false); }}
@@ -1512,7 +1501,7 @@ const Dashboard = () => {
                     {FREIGHT_MODES.map(({ label, value, Icon }) => (
                       <button
                         key={value}
-                        onClick={() => handleModeChange(value)}
+                        aria-pressed={value===freightMode} onClick={() => handleModeChange(value)}
                         className="flex-1 flex flex-col items-center gap-0.5 py-2 rounded-lg text-[9px] font-bold transition-all"
                         style={{
                           background: freightMode === value ? 'rgba(15,23,42,0.85)' : 'transparent',
@@ -1533,12 +1522,12 @@ const Dashboard = () => {
                     <input className="block w-full rounded bg-slate-800 p-2" type="datetime-local" value={departure}
                       onChange={event=>setDeparture(event.target.value)} />
                   </label>
-                  <ShipmentCreationFlow key={freightMode}
+                  <ShipmentCreationFlow draft={draft} key={freightMode}
                     freightMode={freightMode}
                     onLocationSelect={(src, dest) => {
-                      setOriginalAnalysis(null);
+                      setOriginalAnalysis(null);setSummaryHidden(false);
                       setReplayingShipment(null);
-                      setSelectedSource(src);
+                      setDraft(null);setSelectedSource(src);
                       setSelectedDest(dest);
                       setIsMissionControlOpen(false); // Auto-close
                     }}
@@ -1579,7 +1568,7 @@ const Dashboard = () => {
               <button className="rg-action" onClick={() => setShowRouty(true)}>Ask Routy</button>}
           </div>
         )}
-        <RouteMap retryRisk={retryRisk} departureAt={departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : undefined} suppliedRoutes={chatPlan && chatPlan.source===selectedSource && chatPlan.destination===selectedDest &&
+        <RouteMap cursor={cursor && cursor.route===activeRoute?cursor.point:null} retryRisk={retryRisk} departureAt={departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : undefined} suppliedRoutes={chatPlan && chatPlan.source===selectedSource && chatPlan.destination===selectedDest &&
           chatPlan.vehicle===vehicleMode ? chatPlan.routes : null} recentRoutes={!selectedSource && !replayingShipment ? savedRoutes : null} onLoadRecent={handleLoadSavedRoute} track={track} summaryVisible={!summaryHidden && !showRiskPanel && !showRouty && !isMissionControlOpen} showRiskPanel={showRiskPanel} setShowRiskPanel={setShowRiskPanel}
           selectedSource={selectedSource}
           selectedDestination={selectedDest}
@@ -1602,8 +1591,9 @@ const Dashboard = () => {
           setCenterMapTo={setCenterMapTo}
         />
 
+        {!!activeRoute && !showRouty && !isMissionControlOpen && <PassageStrip key={activeRouteIndex} route={activeRoute} index={activeRouteIndex} onPoint={setCursor}/>}
         {/* Routy chat panel — slides over the map */}
-        <RoutyChatPanel jobIds={[activeRoute?.intelligence?.jobId, ...allRoutes.filter(r=>r!==activeRoute).map(r=>r.intelligence?.jobId)]}
+        <RoutyChatPanel onPlan={openDraft} jobIds={[activeRoute?.intelligence?.jobId, ...allRoutes.filter(r=>r!==activeRoute).map(r=>r.intelligence?.jobId)]}
           isOpen={showRouty}
           onClose={() => setShowRouty(false)}
           onRouteGenerated={handleRoutyRoute}

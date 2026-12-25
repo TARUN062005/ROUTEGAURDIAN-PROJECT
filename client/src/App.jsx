@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster, toast } from 'react-hot-toast';
 import axios from 'axios';
@@ -20,6 +20,13 @@ import DashboardLayout from './components/layout/DashboardLayout';
 import ProtectedRoutes from './components/common/ProtectedRoutes';
 
 function App() {
+  const [online,setOnline]=useState(navigator.onLine);
+  useEffect(()=>{
+    const update=()=>setOnline(navigator.onLine);
+    window.addEventListener('online',update);
+    window.addEventListener('offline',update);
+    return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};
+  },[]);
   useEffect(() => {
     const runWarmup = async () => {
       const warmedUp = sessionStorage.getItem('app_warmed_up');
@@ -56,6 +63,7 @@ function App() {
 
   return (
     <>
+      {!online&&<div className="offline-line" role="status">Offline. Reconnect to check current conditions or sync changes.</div>}
       <Toaster
         position="top-right"
         toastOptions={{
