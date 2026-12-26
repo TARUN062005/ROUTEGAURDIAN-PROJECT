@@ -41,7 +41,7 @@ test('assistant rejects foreign jobs and scopes active shipments',async()=>{
 });
 
 test('route comparisons require complete evidence and identify ties',async()=>{
-  const jobs={getJob:async()=>({ownerId:'a',result:{outlook:{},assessment:{exposure:0.2,activityAlerts:[]}}})};
+  const jobs={getJob:async()=>({ownerId:'a',result:{provenance:{evidenceComplete:true},outlook:{},assessment:{exposure:0.2,activityAlerts:[]}}})};
   const ids=['a'.repeat(36),'b'.repeat(36)];
   assert.match(await answer('lowest risk','a',{},ids,jobs),/routes: 1, 2/);
   assert.match(await answer('lowest risk','a',{},ids.slice(1),jobs),/Insufficient/);

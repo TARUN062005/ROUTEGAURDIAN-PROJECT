@@ -91,7 +91,7 @@ test('the integer index 1 stays 1 on the dashboard',()=>{
 });
 
 test('Routy uses the dashboard comparison policy even if exposure conflicts with traffic',async()=>{
- const intelligence=(riskScore,closed)=>({riskScore,assessment:{exposure:riskScore/100},outlook:{traffic:{samples:[{closed}]}}});
+ const intelligence=(riskScore,closed)=>({riskScore,provenance:{evidenceComplete:true},assessment:{exposure:riskScore/100},outlook:{traffic:{samples:[{closed}]}}});
  const routes=[intelligence(1,true),intelligence(40,false)].map(intelligence=>({duration:30,distance:500,intelligence}));
  const chosen=require('../services/policy').rank(routes);
  const answer=await require('../services/intelligence/assessment').answer('compare routes','owner',{},['a'.repeat(36),'b'.repeat(36)],{

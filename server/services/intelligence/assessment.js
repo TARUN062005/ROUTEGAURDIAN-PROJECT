@@ -1,3 +1,4 @@
+const {warning} = require('../geoCoverage');
 const { forecast, segments } = require('./forecast');
 const { maritime } = require('./maritime');
 
@@ -45,7 +46,7 @@ async function answer(message, userId, prisma, ids, jobs) {
           const result = await geo.analyzeRoute(r.origin,r.destination,r.mode,150,0.2,path);
           const mode = Object.values(result.modes)[0];
           if (mode.geometry_method === 'supplied') return name+' · Geo Engine '+
-            (result.analyzed_at || 'time unknown')+(result.cached?' (cached)':'')+'\n'+evidence(mode.events);
+            (result.analyzed_at || 'time unknown')+(result.cached?' (cached)':'')+'\n'+(mode.truncated ? warning+'\n' : '')+evidence(mode.events);
         } catch { /* expose unavailable status without provider details */ }
         return name+': incident evidence unavailable';
       }));
@@ -73,7 +74,7 @@ async function answer(message, userId, prisma, ids, jobs) {
     const geo = job.result.provenance;
     const red = /red sea/i.test(message);
     const relevant = red ? geo?.events?.filter(e=>/red sea|bab el.mandeb|suez/i.test(e.headline)) : geo?.events;
-    reports.push('Route '+n+' · '+job.origin+' → '+job.destination+' · '+job.mode+
+    reports.push('Route '+n+' · '+job.origin+' → '+job.destination+' · '+job.mode+ (geo?.truncated ? '\n'+warning : '')+
       '\nOpen-Meteo · '+(w?.confidence || 'unavailable')+' · departure '+(w?.departure || 'unknown')+
       '\nWarning share: '+(w?.exposure == null ? 'unknown' : Math.round(w.exposure*100)+'%')+
       ' · coverage '+Math.round((w?.coverage || 0)*100)+'% · +24h: '+
@@ -86,7 +87,8 @@ async function answer(message, userId, prisma, ids, jobs) {
       (geo?.cached?' (cached)':'')+(red?' · Red Sea route headlines only':'')+'\n'+evidence(relevant));
   }
   if (/lowest|safer|compare/i.test(message)) {
-    if(scores.length>1 && scores.every(s=>Number.isFinite(s.intelligence.riskScore) && Number.isFinite(s.duration))){
+    if (scores.some(s=>s.intelligence.provenance?.evidenceComplete !== true)) reports.unshift('Insufficient comparable incident coverage.');
+    else if(scores.length>1 && scores.every(s=>Number.isFinite(s.intelligence.riskScore) && Number.isFinite(s.duration))){
       const best=require('../policy').rank(scores);
       reports.unshift('Route '+(best.recommendedIndex+1)+' ranks first by '+best.criterion+'. '+best.tradeoff);
     } else if(scores.length>1 && scores.every(s=>Number.isFinite(s.value))){

@@ -1,3 +1,4 @@
+const {coverage, warning} = require('./geoCoverage');
 /**
  * RiskJobService.js
  * 
@@ -111,6 +112,7 @@ class RiskJobService {
     
     // Initialize intelligence with empty defaults
     const intelligence = {
+      provenance: { ...coverage(null), degraded: true },
       riskScore: null,
       risk_score: null,
       safetyScore: null,
@@ -367,11 +369,13 @@ class RiskJobService {
       intelligence.severity = severity;
       const missing = riskScore == null || safetyScore == null;
       const geometryMethod = modeResult?.geometry_method || 'independent-unverified';
+      const evidence = coverage(modeResult);
       intelligence.provenance = {
+        ...evidence,
         cached: !!geoRiskResult.cached, geometryMethod, mode: engineMode,
         model: modeResult?.model_version || 'unknown', events: allEvents,
         zoneRisk: modeResult?.zone_risk, eventRisk: modeResult?.event_risk,
-        generated: false, degraded: missing || !!modeResult?.degraded || geometryMethod !== 'supplied' || !weatherReports.length
+        generated: false, degraded: evidence.evidenceComplete !== true || missing || !!modeResult?.degraded || geometryMethod !== 'supplied' || !weatherReports.length
       };
       if (intelligence.provenance.degraded) {
         intelligence.recommendedMode = intelligence.recommended_mode = 'unavailable';
@@ -380,7 +384,7 @@ class RiskJobService {
       intelligence.alertsCount = Math.max(intelligence.alertsCount, filteredEvents.length);
       intelligence.alerts_count = intelligence.alertsCount;
       intelligence.zoneIntersections = modeResult?.zone_intersections || [];
-      intelligence.summary = modeResult?.message || `Corridor risk evaluated as ${severity}.`;
+      intelligence.summary = (evidence.truncated ? warning + ' ' : '') + (modeResult?.message || `Corridor risk evaluated as ${severity}.`);
       intelligence.analyzedAt = geoRiskResult.analyzed_at;
       intelligence.analyzed_at = geoRiskResult.analyzed_at;
       intelligence._meta.engineStatus = intelligence.provenance.degraded ? 'DEGRADED' : 'OK';
@@ -412,7 +416,7 @@ class RiskJobService {
         geopoliticalImpact, operationalRecommendation,
         distance, recommendedModeMapped,
         topRisks,
-        executiveSummary: `The transit corridor from ${origin.split(',')[0]} to ${destination.split(',')[0]} is currently evaluated with a geopolitical risk score of ${riskScore ?? 'N/A'}/100 and a safety score of ${safetyScore ?? 'N/A'}/100.`,
+        executiveSummary: (evidence.truncated ? warning + ' ' : '') + `The transit corridor from ${origin.split(',')[0]} to ${destination.split(',')[0]} is currently evaluated with a geopolitical risk score of ${riskScore ?? 'N/A'}/100 and a safety score of ${safetyScore ?? 'N/A'}/100.`,
       });
       
       intelligence.aiReport = report;

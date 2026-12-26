@@ -1,3 +1,4 @@
+const {coverage, warning} = require('../services/geoCoverage');
 /**
  * Routy Agentic Controller v3
  * Multi-turn conversation with structured state management and database persistence.
@@ -137,6 +138,7 @@ exports.agentChat = async (req, res) => {
     const responseText = !routeCommand && await require('../services/intelligence/assessment').answer(
       cmd, userId, prisma, req.body.jobIds, require('../services/RiskJobService'));
     if (responseText) {
+      if (responseText.includes(warning)) return reply(responseText);
       if (/^(explain|why|summarize|recommend)\b/i.test(cmd) && responseText.includes('Combined exposure:')) {
         progress('Checking the assessment');
         return reply(await gateway.explain(userId,cmd,responseText));
@@ -510,10 +512,13 @@ exports.agentChat = async (req, res) => {
             executiveSummary: riskAssessment+' Weather impact: '+weatherImpact.toLowerCase()+'.'
         };
 
+        const evidence = coverage(modeResult);
+        if (evidence.truncated) aiReport.executiveSummary = warning + ' ' + aiReport.executiveSummary;
         aiReport.provenance = {
+            ...evidence,
             generated: aiReport.generated === true, cached: !!geoRiskResult?.cached,
             model: modeResult?.model_version, geometryMethod: modeResult?.geometry_method || 'independent-unverified',
-            degraded: riskScore == null || !weatherReports.length || !!modeResult?.degraded,
+            degraded: evidence.evidenceComplete !== true || riskScore == null || !weatherReports.length || !!modeResult?.degraded,
             events: modeResult?.events || []
         };
         const job={ownerId:userId,id:require('node:crypto').randomUUID(),status:'completed',
